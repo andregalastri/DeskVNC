@@ -39,6 +39,28 @@ describe("viewPrefsKey", () => {
 });
 
 describe("readViewPrefs", () => {
+  it("starts in view only again after control was enabled, keeping the saved layout", () => {
+    const key = "deskvnc.view.p:existing-host";
+    const display = { id: 2, x: 1920, y: 0, width: 1920, height: 1080 };
+    writeViewPrefs(key, { ...FACTORY_DEFAULTS, viewOnly: false, zoom: 1.5, display });
+    writeViewDefaults({ viewOnly: true });
+    expect(readViewPrefs(key)).toMatchObject({ viewOnly: true, zoom: 1.5, display });
+    // The user grants control and this is saved by the session toolbar.
+    writeViewPrefs(key, { ...readViewPrefs(key), viewOnly: false });
+    expect(readViewPrefs(key)).toMatchObject({ viewOnly: true, zoom: 1.5, display });
+  });
+
+  it("restores the remembered mode when the global startup switch is off", () => {
+    const key = "deskvnc.view.p:existing-host";
+    writeViewPrefs(key, { ...FACTORY_DEFAULTS, viewOnly: false });
+    writeViewDefaults({ viewOnly: true });
+    expect(readViewPrefs(key).viewOnly).toBe(true);
+    writeViewDefaults({ viewOnly: false });
+    expect(readViewPrefs(key).viewOnly).toBe(false);
+    writeViewPrefs(key, { ...FACTORY_DEFAULTS, viewOnly: true });
+    expect(readViewPrefs(key).viewOnly).toBe(true);
+  });
+
   it("starts a computer off at the defaults Preferences set", () => {
     writeViewDefaults({ quality: "high", scalingMode: "actual" });
     const prefs = readViewPrefs("deskvnc.view.p:new-host");

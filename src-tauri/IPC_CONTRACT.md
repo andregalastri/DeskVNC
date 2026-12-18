@@ -622,7 +622,7 @@ Results stream as events; these commands do not return hosts.
 | Command | JS call | Returns |
 |---|---|---|
 | `open_session_window` | `invoke("open_session_window", { profileId })` or `{ address, port }` | `string`, the session id the new window will use |
-| `connect_session` | `invoke("connect_session", { sessionId? profileId? address, port, acceptSshHostKey? onEvent })` | `SessionConnectOutcome`, see below |
+| `connect_session` | `invoke("connect_session", { sessionId? profileId? address, port, initialViewOnly? acceptSshHostKey? onEvent })` | `SessionConnectOutcome`, see below |
 | `disconnect_session` | `invoke("disconnect_session", { sessionId })` | `void` |
 | `send_input` | raw body, see below | `void` |
 | `set_quality` | `invoke("set_quality", { sessionId, preset })` | `void` |
@@ -670,7 +670,12 @@ there, being a fresh JSON payload with no legacy readers.
 ### `connect_session`
 
 Accepts `{ profileId? address, port, sessionId? protocol?
-ignoreStoredCredentials? acceptSshHostKey? onEvent }`.
+ignoreStoredCredentials? initialViewOnly? acceptSshHostKey? onEvent }`.
+
+`initialViewOnly: true` starts the protocol driver with input suppressed,
+before any connected event reaches the viewer. False or absent keeps the
+profile's own view-only setting. The session's View only toggle can still
+release control later through `set_view_only`.
 
 `protocol` is the ad-hoc path: quick connect typed `rdp://box`, so there is
 no profile to read it from. The shell resolves the protocol from this

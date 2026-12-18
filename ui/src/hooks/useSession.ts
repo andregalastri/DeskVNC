@@ -32,6 +32,7 @@ import type { PromptAnswer } from "../lib/credentials";
 import { nextRemoteClipboard, type RemoteClipboard } from "../lib/clipboardEcho";
 import { initTrace, traceMark } from "../render/trace";
 import { PREF_BOUNDARY_SOUND, readBoolPref } from "../lib/prefs";
+import { readViewPrefs, viewPrefsKey } from "../lib/viewPrefs";
 import type {
   BoundaryRoute,
   BoundarySound,
@@ -739,6 +740,10 @@ export function useSession(
           address: params.address,
           port: params.port,
           protocol: params.protocol,
+          // Apply before the driver starts, not after the first connected
+          // event. A remembered control session must not leak initial input.
+          initialViewOnly: params.protocol !== "boundary" && params.protocol !== "ssh"
+            && readViewPrefs(viewPrefsKey({ ...params, profileId: profileIdRef.current })).viewOnly,
           // Retrying after a rejected password must not replay it, ask.
           ignoreStoredCredentials: repromptRef.current,
           // Answers a previous ssh-host-key-prompt outcome, once.

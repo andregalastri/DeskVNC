@@ -1,0 +1,127 @@
+name: Galastri Windows installers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ui/**'
+      - 'src-tauri/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/galastri-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: galastri-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+
+jobs:
+  windows:
+    if: github.repository == 'andregalastri/DeskVNC'
+    name: Check and build Windows x64 installers
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: stable
+          components: rustfmt
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: galastri-windows-x64
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install NASM for the vendored OpenSSL
+        shell: bash
+        run: |
+          choco install nasm -y
+          echo "OPENSSL_RUST_USE_NASM=1" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: ui
+
+      - name: Check TypeScript
+        run: npm run typecheck
+        working-directory: ui
+
+      - name: Test the frontend and view-only behaviour
+        run: npm test
+        working-directory: ui
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      # Same companion executables and packaging as the upstream release.
+      - name: Build companion executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p dvv -p boundary --target x86_64-pc-windows-msvc
+          mkdir -p src-tauri/binaries
+          cp target/x86_64-pc-windows-msvc/release/dvv.exe src-tauri/binaries/dvv-x86_64-pc-windows-msvc.exe
+          cp target/x86_64-pc-windows-msvc/release/boundary.exe "src-tauri/binaries/DeskVNC Support.exe"
+          conf="$RUNNER_TEMP/galastri-support-bundle.conf.json"
+          printf '%s' '{"bundle":{"resources":{"binaries/DeskVNC Support.exe":"DeskVNC Support.exe"}}}' > "$conf"
+          echo "SUPPORT_BUNDLE_CONFIG=$conf" >> "$GITHUB_ENV"
+
+      - name: Build NSIS and MSI installers
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          TAURI_APP_PATH: src-tauri
+          TAURI_FRONTEND_PATH: ui
+          DESKVNC_REQUIRE_CLEAN: '1'
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --target x86_64-pc-windows-msvc --bundles nsis,msi --config src-tauri/tauri.release.conf.json --config ${{ env.SUPPORT_BUNDLE_CONFIG }} -- --locked
+
+      - name: Collect and verify both installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = 'target/x86_64-pc-windows-msvc/release/bundle'
+          $setups = @(Get-ChildItem "$bundle/nsis/*-setup.exe")
+          $msis = @(Get-ChildItem "$bundle/msi/*.msi")
+          if ($setups.Count -ne 1 -or $msis.Count -ne 1) {
+            throw 'Expected one complete NSIS installer and one MSI installer.'
+          }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $setups[0].FullName dist/DeskVNC-Galastri-Setup.exe
+          Copy-Item $msis[0].FullName dist/DeskVNC-Galastri.msi
+          # Extraction validates that these are installers containing the app,
+          # rather than a loose executable accidentally uploaded as setup.
+          & 7z x -y -bso0 "-o$env:RUNNER_TEMP/galastri-installer-check" $setups[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the NSIS installer.' }
+          $apps = @(Get-ChildItem "$env:RUNNER_TEMP/galastri-installer-check" -Recurse -Filter deskvncviewer.exe)
+          if ($apps.Count -lt 1) { throw 'The application is missing from the installer.' }
+          Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          Copy-Item GALASTRI.md dist/GALASTRI.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DeskVNC-Galastri-Windows-x64-installers
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30

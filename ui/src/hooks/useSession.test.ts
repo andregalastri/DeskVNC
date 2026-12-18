@@ -1,6 +1,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FACTORY_DEFAULTS, viewPrefsKey, writeViewDefaults, writeViewPrefs } from "../lib/viewPrefs";
 
 // The shell, faked at the IPC boundary.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -45,6 +46,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  localStorage.clear();
   calls.length = 0;
   host = document.createElement("div");
   document.body.append(host);
@@ -73,6 +75,23 @@ const connects = (): Record<string, unknown>[] =>
   calls.filter((c) => c.cmd === "connect_session").map((c) => c.args);
 
 describe("a session saved as a host while it is connected", () => {
+  it("requests view only before connecting even after a saved control session", async () => {
+    const params = { ...adHoc, profileId: "h1" };
+    writeViewPrefs(viewPrefsKey(params), { ...FACTORY_DEFAULTS, viewOnly: false });
+    writeViewDefaults({ viewOnly: true });
+    act(() => root.render(createElement(Viewer, { params })));
+    await flush();
+    expect(connects()[0].initialViewOnly).toBe(true);
+    // Releasing control for this access remains possible.
+    act(() => api.setViewOnly(false));
+    await flush();
+    expect(calls.some((c) => c.cmd === "set_view_only" && c.args.viewOnly === false)).toBe(true);
+    act(() => api.retryConnect());
+    await flush();
+    expect(connects()).toHaveLength(2);
+    expect(connects()[1].initialViewOnly).toBe(true);
+  });
+
   it("keeps its connection, and reconnects as the saved host", async () => {
     act(() => root.render(createElement(Viewer, { params: adHoc })));
     await flush();

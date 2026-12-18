@@ -52,6 +52,7 @@ import {
   type DisplayChoice,
 } from "../lib/displays";
 import {
+  readViewDefaults,
   readViewPrefs,
   hasStoredViewPref,
   sameViewPrefs,
@@ -470,6 +471,12 @@ function SessionView({
   useAutoSaveNotice(params, session.state, session.desktopName, push);
   const viewOnly = requestedViewOnly || session.boundaryControl === false;
   viewOnlyRef.current = viewOnly;
+  // Reconnect in this tab is a new access too. Re-arm the global preference
+  // while disconnected, keeping the toolbar free to grant control when live.
+  useEffect(() => {
+    if (params.protocol !== "boundary" && session.state.state !== "connected"
+      && readViewDefaults().viewOnly) setViewOnlyState(true);
+  }, [params.protocol, session.state.state]);
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
@@ -596,6 +603,7 @@ function SessionView({
         renderer.setZoom(z);
       },
     });
+    input.setViewOnly(viewOnlyRef.current);
     inputRef.current = input;
     // Attaching is NOT done here: `SessionInput` listens on `window` in the
     // capture phase, so with several tabs mounted the background ones would

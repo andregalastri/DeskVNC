@@ -562,6 +562,13 @@ export function Preferences({
                   onChange={setScrollbars}
                 />
 
+                <Toggle
+                  label={t("Always start in view only")}
+                  description={t("Start every VNC and RDP session in view only, even if control was enabled last time. You can enable control for the current session; reconnecting starts in view only again.")}
+                  value={viewDefaults.viewOnly}
+                  onChange={(viewOnly) => setViewDefaults({ viewOnly })}
+                />
+
                 <div className="border-t border-subtle pt-5">
                   <p className="text-sm font-medium text-primary">{t("Defaults for new computers")}</p>
                   <p className="mt-0.5 text-xs text-tertiary">
@@ -615,12 +622,6 @@ export function Preferences({
                     onChange={(v) => setViewDefaults({ bwLevels: Number(v) })}
                   />
                 ) : null}
-                <Toggle
-                  label={t("Start in view only")}
-                  description={t("Watch without sending any input. Nothing you type or click reaches the remote computer until you turn it off.")}
-                  value={viewDefaults.viewOnly}
-                  onChange={(viewOnly) => setViewDefaults({ viewOnly })}
-                />
                 <Toggle
                   label={t("Always request fresh frames")}
                   description={t("Re-fetch the whole screen every second instead of trusting the server to report what changed. Fixes a picture that stays stale or smeared; uses more bandwidth.")}

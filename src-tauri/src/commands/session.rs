@@ -1350,6 +1350,9 @@ pub async fn connect_session(
     // allows no doc comment on a function parameter.
     protocol: Option<String>,
     ignore_stored_credentials: Option<bool>,
+    // The viewer's startup preference is enforced before a driver can take
+    // input. Absent or false preserves a profile's own view-only restriction.
+    initial_view_only: Option<bool>,
     accept_ssh_host_key: Option<String>,
     // The viewport in physical pixels, so an RDP session can ask for a desktop
     // that fits it instead of the specification's 1024 by 768. The webview
@@ -1454,6 +1457,7 @@ pub async fn connect_session(
         options.view_only = profile.view_only;
         ssh_tunnel_raw = profile.ssh_tunnel.clone();
     }
+    options.view_only |= initial_view_only.unwrap_or(false);
     let tunnel = ssh_tunnel_raw
         .as_deref()
         .map(crate::tunnel::SshTunnelSettings::parse)

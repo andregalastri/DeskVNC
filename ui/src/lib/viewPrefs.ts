@@ -9,7 +9,8 @@
  * different scaling mode and a different monitor than a laptop, and a setting
  * that followed you between them would be wrong on one of them by definition.
  * Later edits to the defaults reach the computers that have never been
- * adjusted, and leave the ones that have alone.
+ * adjusted, and leave the ones that have alone. View only is the exception:
+ * when its global switch is on, every new session starts without control.
  *
  * Everything here is decided in the webview, so it lives in `localStorage`
  * next to `lib/prefs` rather than in the Rust store. Note that the host
@@ -157,11 +158,12 @@ export function viewPrefsKey(params: {
   return null;
 }
 
-/** What this computer is set to: its own settings over the global defaults. */
+/** Restore the view, with the global view-only policy winning on each open. */
 export function readViewPrefs(key: string | null): ViewPrefs {
   const defaults = readViewDefaults();
   if (!key) return defaults;
-  return sanitize(defaults, read<ViewPrefs>(key));
+  const remembered = sanitize(defaults, read<ViewPrefs>(key));
+  return defaults.viewOnly ? { ...remembered, viewOnly: true } : remembered;
 }
 
 export function writeViewPrefs(key: string | null, value: ViewPrefs): void {
