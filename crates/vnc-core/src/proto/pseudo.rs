@@ -38,6 +38,11 @@ pub enum PseudoRect {
     DesktopName(String),
     LastRect,
     Cursor(CursorShape),
+    /// PointerPos (-232): coordinates are in the header, with no payload.
+    PointerPosition {
+        x: u16,
+        y: u16,
+    },
     /// QEMU LED state bitmask (bit0 CapsLock, bit1 NumLock, bit2 ScrollLock).
     LedState(u8),
     /// Capability acks with no payload.
@@ -65,6 +70,7 @@ pub fn is_pseudo(enc: i32) -> bool {
             | encoding::PSEUDO_LAST_RECT
             | encoding::PSEUDO_CURSOR
             | encoding::PSEUDO_X_CURSOR
+            | encoding::PSEUDO_POINTER_POS
             | encoding::PSEUDO_CURSOR_WITH_ALPHA
             | encoding::PSEUDO_FENCE
             | encoding::PSEUDO_CONTINUOUS_UPDATES
@@ -146,6 +152,10 @@ where
         encoding::PSEUDO_LAST_RECT => Ok(PseudoRect::LastRect),
         encoding::PSEUDO_CURSOR => read_rich_cursor(reader, rect, pf, decoder.colour_map()).await,
         encoding::PSEUDO_X_CURSOR => read_x_cursor(reader, rect).await,
+        encoding::PSEUDO_POINTER_POS => Ok(PseudoRect::PointerPosition {
+            x: rect.x,
+            y: rect.y,
+        }),
         encoding::PSEUDO_CURSOR_WITH_ALPHA => read_cursor_with_alpha(reader, rect, decoder).await,
         encoding::PSEUDO_FENCE => Ok(PseudoRect::FenceCapable),
         encoding::PSEUDO_CONTINUOUS_UPDATES => Ok(PseudoRect::ContinuousUpdatesCapable),
@@ -394,6 +404,26 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pointer_position_has_no_payload_and_preserves_the_next_message() {
+        assert_eq!(encoding::PSEUDO_POINTER_POS, -232);
+        assert!(is_pseudo(-232));
+        let mut reader = std::io::Cursor::new(vec![11, 22, 33, 44]);
+        let pf = PixelFormat::bgra8888();
+        let parsed = read_pseudo_rect(
+            &mut reader,
+            Rect::new(123, 456, 0, 0),
+            -232,
+            &pf,
+            &mut decoder(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(parsed, PseudoRect::PointerPosition { x: 123, y: 456 }));
+        assert_eq!(reader.position(), 0);
+        assert_eq!(reader.read_u32().await.unwrap(), 0x0b16_212c);
+    }
 
     fn decoder() -> DecoderState {
         DecoderState::new(PixelFormat::bgra8888())

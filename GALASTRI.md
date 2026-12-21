@@ -19,6 +19,28 @@ The startup choice is passed to the native protocol driver before it starts,
 and the canvas input handler is initialized in the same mode. Changing the
 global option does not interrupt a currently connected session.
 
+## Per-host VNC encoding
+
+The Add/Edit host dialog has a **VNC encoding** dropdown on the main form:
+Auto, Hextile, ZRLE, Tight, Zlib, RRE and Raw. Save and reconnect to apply it.
+Existing hosts stay on Auto. Each host keeps its own choice across restarts,
+reconnections and quality changes. RDP and SSH do not show this control.
+
+Manual choices advertise the chosen codec and the mandatory Raw fallback,
+without CopyRect or H.264, to isolate compatibility problems. Auto preserves
+the upstream codec list. Apple's encrypted Screen Sharing protocol keeps its
+required encoding negotiation. This change enables comparison; it does not
+claim to fix the reported UltraVNC capture/reconnection problem.
+
+## UltraVNC cursor negotiation
+
+Advertise and read the PointerPos extension (-232) alongside cursor shapes.
+UltraVNC can otherwise disable separate cursor updates and switch the
+DDengine cursor capture mode when the viewer does not request PointerPos.
+Its coordinates are forwarded through the existing cursor-position event;
+the rectangle consumes no pixel payload. This addresses a concrete protocol
+compatibility gap; the reported flicker still needs a Windows test.
+
 ## Windows installers
 
 The **Galastri Windows installers** GitHub Actions workflow checks the UI,

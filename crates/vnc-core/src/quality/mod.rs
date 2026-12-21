@@ -528,6 +528,18 @@ pub fn settings_for(preset: QualityPreset) -> QualitySettings {
 /// in preference order, followed by the pseudo-encodings the client always
 /// wants, plus the JPEG-quality and compression-level pseudo-encodings.
 pub fn encodings_for(settings: &QualitySettings, caps: &ServerCapabilities) -> Vec<i32> {
+    encodings_for_preference(settings, caps, remote_core::VncEncoding::Auto)
+}
+
+/// Apply the host's codec choice to every SetEncodings, including tuning and
+/// lossless refreshes. Raw is always offered because RFB requires it. Manual
+/// modes do not offer CopyRect, which would otherwise obscure the codec test.
+pub fn encodings_for_preference(
+    settings: &QualitySettings,
+    caps: &ServerCapabilities,
+    preference: remote_core::VncEncoding,
+) -> Vec<i32> {
+    use remote_core::VncEncoding;
     // An Apple encrypted session gets its own short list whatever the
     // quality: it must never advertise an encoding the client cannot decode,
     // and the quality pseudo-encodings mean nothing to a Mac.
@@ -536,15 +548,29 @@ pub fn encodings_for(settings: &QualitySettings, caps: &ServerCapabilities) -> V
     }
     let mut v = Vec::with_capacity(24);
 
-    // Real encodings, most preferred first.
-    v.push(encoding::TIGHT);
-    if settings.allow_h264 && caps.supports_h264 {
-        v.push(encoding::OPEN_H264);
+    if preference == VncEncoding::Auto {
+        // Real encodings, most preferred first.
+        v.push(encoding::TIGHT);
+        if settings.allow_h264 && caps.supports_h264 {
+            v.push(encoding::OPEN_H264);
+        }
+        v.push(encoding::ZRLE);
+        v.push(encoding::COPY_RECT);
+        v.push(encoding::HEXTILE);
+        v.push(encoding::ZLIB);
+    } else {
+        let chosen = match preference {
+            VncEncoding::Tight => encoding::TIGHT,
+            VncEncoding::Zrle => encoding::ZRLE,
+            VncEncoding::Hextile => encoding::HEXTILE,
+            VncEncoding::Zlib => encoding::ZLIB,
+            VncEncoding::Rre => encoding::RRE,
+            VncEncoding::Raw | VncEncoding::Auto => encoding::RAW,
+        };
+        if chosen != encoding::RAW {
+            v.push(chosen);
+        }
     }
-    v.push(encoding::ZRLE);
-    v.push(encoding::COPY_RECT);
-    v.push(encoding::HEXTILE);
-    v.push(encoding::ZLIB);
     v.push(encoding::RAW);
 
     // Pseudo-encodings we always advertise.
@@ -554,6 +580,9 @@ pub fn encodings_for(settings: &QualitySettings, caps: &ServerCapabilities) -> V
         encoding::PSEUDO_EXTENDED_DESKTOP_SIZE,
         encoding::PSEUDO_CURSOR,
         encoding::PSEUDO_X_CURSOR,
+        // UltraVNC disables separate cursor shapes without PointerPos unless
+        // ForceCursorShape is set, changing the DDengine cursor capture path.
+        encoding::PSEUDO_POINTER_POS,
         encoding::PSEUDO_CURSOR_WITH_ALPHA,
         encoding::PSEUDO_FENCE,
         encoding::PSEUDO_CONTINUOUS_UPDATES,
@@ -1329,6 +1358,62 @@ impl AutoTuner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_encodings_exclude_other_codecs_across_quality_changes() {
+        use remote_core::VncEncoding;
+        let caps = ServerCapabilities {
+            supports_h264: true,
+            ..Default::default()
+        };
+        let choices = [
+            (VncEncoding::Hextile, encoding::HEXTILE),
+            (VncEncoding::Zrle, encoding::ZRLE),
+            (VncEncoding::Tight, encoding::TIGHT),
+            (VncEncoding::Zlib, encoding::ZLIB),
+            (VncEncoding::Rre, encoding::RRE),
+            (VncEncoding::Raw, encoding::RAW),
+        ];
+        for (choice, codec) in choices {
+            for preset in [
+                QualityPreset::Auto,
+                QualityPreset::High,
+                QualityPreset::Medium,
+                QualityPreset::Low,
+                QualityPreset::BlackAndWhite,
+            ] {
+                let settings = preset.settings();
+                let list = encodings_for_preference(&settings, &caps, choice);
+                let pixels: Vec<_> = list.into_iter().filter(|id| *id >= 0).collect();
+                let expected = if codec == encoding::RAW {
+                    vec![encoding::RAW]
+                } else {
+                    vec![codec, encoding::RAW]
+                };
+                assert_eq!(pixels, expected, "{choice:?} / {preset:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn auto_encoding_retains_the_existing_negotiation() {
+        let caps = ServerCapabilities::default();
+        let settings = QualityPreset::High.settings();
+        let list = encodings_for_preference(&settings, &caps, remote_core::VncEncoding::Auto);
+        assert!(list.contains(&encoding::PSEUDO_POINTER_POS));
+        let pixels: Vec<_> = list.into_iter().filter(|id| *id >= 0).collect();
+        assert_eq!(
+            pixels,
+            vec![
+                encoding::TIGHT,
+                encoding::ZRLE,
+                encoding::COPY_RECT,
+                encoding::HEXTILE,
+                encoding::ZLIB,
+                encoding::RAW,
+            ]
+        );
+    }
 
     // -- encodings_for / settings_for ---------------------------------------
 

@@ -7,6 +7,7 @@ import type {
   OsHint,
   ProtocolKind,
   QualityPreset,
+  VncEncoding,
   ScalingMode,
   FilesLoginSettings,
   SshTunnelSettings,
@@ -82,6 +83,7 @@ export interface HostDraft {
   /** macOS Screen Sharing: which session to take when someone is at the Mac. */
   macSession: MacSessionPref;
   qualityPref: QualityPreset;
+  vncEncoding: VncEncoding;
   scalingMode: ScalingMode;
   keyboardMode: string;
   passthrough: boolean;
@@ -200,6 +202,7 @@ export function draftFromHost(h: HostProfile | null, prefill?: Partial<HostDraft
     securityPref: h?.securityPref ?? null,
     macSession: parseMacSessionPref(h?.macSession),
     qualityPref: h?.qualityPref ?? "auto",
+    vncEncoding: h?.vncEncoding ?? "auto",
     scalingMode: h?.scalingMode ?? "aspect-fit",
     keyboardMode: h?.keyboardMode ?? "auto",
     passthrough: h?.passthrough ?? false,
@@ -1030,6 +1033,27 @@ export function HostDialog({
                 );
               })}
             </div>
+          </Field>
+        ) : null}
+
+        {d.protocol === "vnc" ? (
+          <Field
+            label={t("VNC encoding")}
+            hint={t("Reconnect after saving. If the server cannot use this encoding, it may fall back to Raw.")}
+          >
+            <Select
+              aria-label={t("VNC encoding")}
+              value={d.vncEncoding}
+              onChange={(e) => set({ vncEncoding: e.target.value as VncEncoding })}
+            >
+              <option value="auto">{t("Auto")}</option>
+              <option value="hextile">{t("Hextile")}</option>
+              <option value="zrle">{t("ZRLE")}</option>
+              <option value="tight">{t("Tight")}</option>
+              <option value="zlib">{t("Zlib")}</option>
+              <option value="rre">{t("RRE")}</option>
+              <option value="raw">{t("Raw")}</option>
+            </Select>
           </Field>
         ) : null}
 

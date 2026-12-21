@@ -1526,6 +1526,9 @@ pub async fn connect_session(
         _ => {
             let vnc = options.vnc_mut();
             vnc.security_pref = profile.as_ref().and_then(|p| p.security_pref.clone());
+            vnc.encoding = remote_core::VncEncoding::parse(
+                profile.as_ref().and_then(|p| p.vnc_encoding.as_deref()),
+            );
             // On a Mac with someone at its screen: ask, share their screen,
             // or a separate session. A connect with no profile asks.
             vnc.mac_session = remote_core::MacSessionChoice::parse(

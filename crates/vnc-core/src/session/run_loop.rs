@@ -496,6 +496,7 @@ pub(crate) struct RunLoop {
     clipboard_offered: Option<String>,
     tuner: AutoTuner,
     applied_quality: QualitySettings,
+    encoding: remote_core::VncEncoding,
 
     fb_width: u16,
     fb_height: u16,
@@ -729,6 +730,7 @@ impl RunLoop {
         caps: ServerCapabilities,
         pf: PixelFormat,
         applied_quality: QualitySettings,
+        encoding: remote_core::VncEncoding,
         bytes_counter: Arc<AtomicU64>,
         sent_counter: Arc<AtomicU64>,
         link_peak: Arc<AtomicU64>,
@@ -745,6 +747,7 @@ impl RunLoop {
             clipboard_offered: None,
             tuner: AutoTuner::new(),
             applied_quality,
+            encoding,
             fb_width,
             fb_height,
             screens: Vec::new(),
@@ -1479,9 +1482,10 @@ impl RunLoop {
         // answer rather than back-to-back with the request.
         if self.alr_restore_pending {
             self.alr_restore_pending = false;
-            let msg = messages::set_encodings(&crate::quality::encodings_for(
+            let msg = messages::set_encodings(&crate::quality::encodings_for_preference(
                 &self.applied_quality,
                 &self.caps,
+                self.encoding,
             ));
             self.send(&msg).await?;
         }
@@ -1602,6 +1606,9 @@ impl RunLoop {
             }
             PseudoRect::Cursor(shape) => {
                 emit(events, SessionEvent::CursorUpdate(shape)).await?;
+            }
+            PseudoRect::PointerPosition { x, y } => {
+                emit(events, SessionEvent::CursorPosition { x, y }).await?;
             }
             PseudoRect::LedState(state) => {
                 tracing::debug!(leds = state, "QEMU LED state");
@@ -2517,7 +2524,7 @@ impl RunLoop {
         if self.apple.is_some() || self.caps.is_apple_screen_sharing {
             return Ok(());
         }
-        let encodings = crate::quality::encodings_for(&qs, &self.caps);
+        let encodings = crate::quality::encodings_for_preference(&qs, &self.caps, self.encoding);
         let msg = messages::set_encodings(&encodings);
         self.send(&msg).await?;
 
@@ -2631,7 +2638,11 @@ impl RunLoop {
             allow_h264: false,
             ..self.applied_quality
         };
-        let msg = messages::set_encodings(&crate::quality::encodings_for(&sharp, &self.caps));
+        let msg = messages::set_encodings(&crate::quality::encodings_for_preference(
+            &sharp,
+            &self.caps,
+            self.encoding,
+        ));
         self.send(&msg).await?;
         let req = messages::framebuffer_update_request(false, region);
         self.send(&req).await?;
@@ -3638,6 +3649,7 @@ mod pacing_tests {
             // the wire and say nothing about pacing, which is a rate decision
             // and applies whatever preset the user picked.
             quality: QualityPreset::High,
+            encoding: remote_core::VncEncoding::Auto,
             view_only: false,
             lossless_refresh: false,
             requested_size: None,
@@ -3672,6 +3684,7 @@ mod pacing_tests {
             caps,
             PixelFormat::bgra8888(),
             QualityPreset::High.settings(),
+            remote_core::VncEncoding::Auto,
             received,
             sent,
             peak,

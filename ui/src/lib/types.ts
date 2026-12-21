@@ -91,6 +91,7 @@ export type NameSource =
   | "msrpc-epm"
   | "rdp-cert";
 export type QualityPreset = "auto" | "high" | "medium" | "low" | "bw";
+export type VncEncoding = "auto" | "hextile" | "zrle" | "tight" | "zlib" | "rre" | "raw";
 export type ScalingMode = "fit" | "aspect-fit" | "fit-height" | "actual" | "custom" | "remote-resize";
 export type SecurityLevel = "verified" | "unverified" | "unencrypted" | "unknown";
 
@@ -116,6 +117,7 @@ export interface HostProfile {
    */
   macSession: string | null;
   qualityPref: QualityPreset;
+  vncEncoding?: VncEncoding | null;
   colorDepth: number | null;
   scalingMode: ScalingMode;
   keyboardMode: string;
@@ -179,6 +181,7 @@ export function blankHostProfile(protocol: ProtocolKind = "vnc"): HostProfile {
     securityPref: null,
     macSession: null,
     qualityPref: "auto",
+    vncEncoding: null,
     colorDepth: null,
     scalingMode: "fit",
     keyboardMode: "auto",

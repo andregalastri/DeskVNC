@@ -26,6 +26,7 @@ use super::{emit, emit_state};
 #[derive(Debug, Clone)]
 pub(crate) struct SessionSettings {
     pub quality: QualityPreset,
+    pub encoding: remote_core::VncEncoding,
     pub view_only: bool,
     /// Repaint lossily-compressed regions at full quality once the screen
     /// stops changing (PRD/09 §3.2). Costs a little bandwidth after motion;
@@ -48,6 +49,7 @@ impl SessionSettings {
     pub fn from_options(options: &ConnectOptions) -> Self {
         Self {
             quality: options.quality,
+            encoding: options.vnc_options().map(|v| v.encoding).unwrap_or_default(),
             view_only: options.view_only,
             lossless_refresh: options
                 .vnc_options()
@@ -1047,6 +1049,7 @@ pub(crate) async fn run_once(
             caps,
             pf,
             quality_settings,
+            settings.encoding,
             bytes_counter,
             sent_counter,
             link_peak,
@@ -1058,7 +1061,8 @@ pub(crate) async fn run_once(
     }
 
     let pf = wire_format(quality_settings.pixel_format, settings.quality, &caps);
-    let encodings = crate::quality::encodings_for(&quality_settings, &caps);
+    let encodings =
+        crate::quality::encodings_for_preference(&quality_settings, &caps, settings.encoding);
     caps.pixel_format = Some(pf);
 
     write_half
@@ -1089,6 +1093,7 @@ pub(crate) async fn run_once(
         caps,
         pf,
         quality_settings,
+        settings.encoding,
         bytes_counter,
         sent_counter,
         link_peak,

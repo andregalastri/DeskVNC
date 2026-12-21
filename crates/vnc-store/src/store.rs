@@ -190,6 +190,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE credentials ADD COLUMN vault_item_id   TEXT;
     ALTER TABLE credentials ADD COLUMN vault_item_name TEXT;
     "#,
+    // v8, per-host RFB encoding. Existing profiles keep automatic negotiation.
+    r#"
+    ALTER TABLE hosts ADD COLUMN vnc_encoding TEXT;
+    "#,
 ];
 
 /// The canonical form of a host address, for deciding whether two spellings
@@ -319,9 +323,9 @@ impl Store {
                 passthrough, view_only, ssh_tunnel, wol_mac, wol_broadcast, network_id,
                 cert_pin, has_password, thumbnail_at, last_connected, connect_count,
                 created_at, updated_at, protocol, rdp_settings, ssh_settings, mac_session,
-                credential_id
+                credential_id, vnc_encoding
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,
-                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30)
+                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)
              ON CONFLICT(id) DO UPDATE SET
                 friendly_name=excluded.friendly_name, address=excluded.address,
                 port=excluded.port, group_id=excluded.group_id, os_hint=excluded.os_hint,
@@ -342,7 +346,7 @@ impl Store {
                 updated_at=excluded.updated_at,
                 protocol=excluded.protocol, rdp_settings=excluded.rdp_settings,
                 ssh_settings=excluded.ssh_settings, mac_session=excluded.mac_session,
-                credential_id=excluded.credential_id",
+                credential_id=excluded.credential_id, vnc_encoding=excluded.vnc_encoding",
             params![
                 profile.id,
                 profile.friendly_name,
@@ -378,6 +382,7 @@ impl Store {
                 profile.ssh_settings,
                 profile.mac_session,
                 profile.credential_id.as_deref().filter(|id| !id.is_empty()),
+                profile.vnc_encoding,
             ],
         )?;
         tx.execute("DELETE FROM host_tags WHERE host_id = ?1", [&profile.id])?;
@@ -1349,6 +1354,7 @@ fn host_from_row(row: &Row<'_>) -> rusqlite::Result<HostProfile> {
         ssh_settings: row.get("ssh_settings")?,
         mac_session: row.get("mac_session")?,
         credential_id: row.get("credential_id")?,
+        vnc_encoding: row.get("vnc_encoding")?,
     })
 }
 
@@ -1561,6 +1567,53 @@ mod tests {
             mac_session: Some("share".into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn vnc_encoding_is_saved_per_host_and_survives_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = sample_host("Notebook", "192.0.2.1");
+        first.vnc_encoding = Some("hextile".into());
+        let second = sample_host("Desktop", "192.0.2.2");
+        {
+            let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+            store.save_host(&first).unwrap();
+            store.save_host(&second).unwrap();
+        }
+        let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+        let got = store.get_host(&first.id).unwrap().unwrap();
+        assert_eq!(got.vnc_encoding.as_deref(), Some("hextile"));
+        assert_eq!(store.get_host(&second.id).unwrap().unwrap().vnc_encoding, None);
+        first.vnc_encoding = Some("zrle".into());
+        store.save_host(&first).unwrap();
+        let got = store.get_host(&first.id).unwrap().unwrap();
+        assert_eq!(got.vnc_encoding.as_deref(), Some("zrle"));
+        first.vnc_encoding = None;
+        store.save_host(&first).unwrap();
+        assert_eq!(store.get_host(&first.id).unwrap().unwrap().vnc_encoding, None);
+    }
+
+    #[test]
+    fn a_v7_database_keeps_hosts_and_defaults_to_auto_encoding() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let conn = Connection::open(dir.path().join("deskvnc.db")).unwrap();
+            for sql in &MIGRATIONS[..7] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute(
+                "INSERT INTO hosts (id, friendly_name, address, has_password)
+                 VALUES ('old', 'Office', '192.0.2.3', 1)",
+                [],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 7i64).unwrap();
+        }
+        let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+        let got = store.get_host("old").unwrap().unwrap();
+        assert_eq!(got.vnc_encoding, None);
+        assert!(got.has_password);
+        assert_eq!(got.friendly_name, "Office");
     }
 
     #[test]

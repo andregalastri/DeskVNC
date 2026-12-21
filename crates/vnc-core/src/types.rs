@@ -43,6 +43,7 @@ pub mod encoding {
     // pseudo-encodings
     pub const PSEUDO_CURSOR: i32 = -239;
     pub const PSEUDO_X_CURSOR: i32 = -240;
+    pub const PSEUDO_POINTER_POS: i32 = -232;
     pub const PSEUDO_CURSOR_WITH_ALPHA: i32 = -314;
     pub const PSEUDO_DESKTOP_SIZE: i32 = -223;
     pub const PSEUDO_EXTENDED_DESKTOP_SIZE: i32 = -308;

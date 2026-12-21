@@ -25,6 +25,36 @@ pub enum QualityPreset {
     BlackAndWhite,
 }
 
+/// A host's RFB pixel encoding. Manual choices keep only that codec and the
+/// mandatory Raw fallback; Auto retains the normal negotiated codec list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum VncEncoding {
+    #[default]
+    Auto,
+    Tight,
+    Zrle,
+    Hextile,
+    Zlib,
+    Rre,
+    Raw,
+}
+
+impl VncEncoding {
+    /// Unknown values from newer profiles keep automatic negotiation.
+    pub fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("tight") => Self::Tight,
+            Some("zrle") => Self::Zrle,
+            Some("hextile") => Self::Hextile,
+            Some("zlib") => Self::Zlib,
+            Some("rre") => Self::Rre,
+            Some("raw") => Self::Raw,
+            _ => Self::Auto,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Connection options
 // ---------------------------------------------------------------------------
@@ -242,6 +272,7 @@ impl ProtocolOptions {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VncOptions {
+    pub encoding: VncEncoding,
     /// `None` = automatic strongest-first selection.
     ///
     /// A string rather than `vnc_core::SecurityType`, which stays in vnc-core
@@ -265,6 +296,7 @@ pub struct VncOptions {
 impl Default for VncOptions {
     fn default() -> Self {
         Self {
+            encoding: VncEncoding::Auto,
             security_pref: None,
             shared: true,
             lossless_refresh: true,

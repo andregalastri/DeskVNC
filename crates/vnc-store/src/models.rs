@@ -31,6 +31,9 @@ pub struct HostProfile {
     pub security_pref: Option<String>,
     /// "auto" | "high" | "medium" | "low" | "bw"
     pub quality_pref: String,
+    /// Preferred RFB pixel encoding; absent/auto preserves normal negotiation.
+    #[serde(default)]
+    pub vnc_encoding: Option<String>,
     pub color_depth: Option<i64>,
     /// "fit" | "aspect-fit" | "actual" | "remote-resize"
     pub scaling_mode: String,
@@ -150,6 +153,7 @@ impl Default for HostProfile {
             server_hint: None,
             security_pref: None,
             quality_pref: "auto".to_string(),
+            vnc_encoding: None,
             color_depth: None,
             scaling_mode: "fit".to_string(),
             keyboard_mode: "auto".to_string(),
