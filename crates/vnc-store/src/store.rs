@@ -2635,9 +2635,8 @@ mod tests {
         );
         // Bump deliberately when a migration is added, so that adding one
         // is a decision recorded here rather than a silent schema drift.
-        // 7: `credentials.vault_*`, a saved credential kept in a password
-        // manager.
-        assert_eq!(MIGRATIONS.len(), 7);
+        // 8: `hosts.vnc_encoding`, the host's preferred RFB codec.
+        assert_eq!(MIGRATIONS.len(), 8);
 
         let got = store
             .get_host("host-uuid-1")

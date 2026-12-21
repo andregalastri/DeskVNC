@@ -72,7 +72,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Test host encoding persistence and codec negotiation
-        run: cargo test --locked -p remote-core -p vnc-store -p vnc-core --lib
+        run: cargo test --locked --release --target x86_64-pc-windows-msvc -p remote-core -p vnc-store -p vnc-core --lib
 
       # Same companion executables and packaging as the upstream release.
       - name: Build companion executables
