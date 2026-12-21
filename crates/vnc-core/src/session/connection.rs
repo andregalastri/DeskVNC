@@ -49,7 +49,10 @@ impl SessionSettings {
     pub fn from_options(options: &ConnectOptions) -> Self {
         Self {
             quality: options.quality,
-            encoding: options.vnc_options().map(|v| v.encoding).unwrap_or_default(),
+            encoding: options
+                .vnc_options()
+                .map(|v| v.encoding)
+                .unwrap_or_default(),
             view_only: options.view_only,
             lossless_refresh: options
                 .vnc_options()

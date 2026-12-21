@@ -1583,14 +1583,20 @@ mod tests {
         let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
         let got = store.get_host(&first.id).unwrap().unwrap();
         assert_eq!(got.vnc_encoding.as_deref(), Some("hextile"));
-        assert_eq!(store.get_host(&second.id).unwrap().unwrap().vnc_encoding, None);
+        assert_eq!(
+            store.get_host(&second.id).unwrap().unwrap().vnc_encoding,
+            None
+        );
         first.vnc_encoding = Some("zrle".into());
         store.save_host(&first).unwrap();
         let got = store.get_host(&first.id).unwrap().unwrap();
         assert_eq!(got.vnc_encoding.as_deref(), Some("zrle"));
         first.vnc_encoding = None;
         store.save_host(&first).unwrap();
-        assert_eq!(store.get_host(&first.id).unwrap().unwrap().vnc_encoding, None);
+        assert_eq!(
+            store.get_host(&first.id).unwrap().unwrap().vnc_encoding,
+            None
+        );
     }
 
     #[test]

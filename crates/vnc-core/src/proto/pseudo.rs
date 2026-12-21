@@ -420,7 +420,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(matches!(parsed, PseudoRect::PointerPosition { x: 123, y: 456 }));
+        assert!(matches!(
+            parsed,
+            PseudoRect::PointerPosition { x: 123, y: 456 }
+        ));
         assert_eq!(reader.position(), 0);
         assert_eq!(reader.read_u32().await.unwrap(), 0x0b16_212c);
     }
