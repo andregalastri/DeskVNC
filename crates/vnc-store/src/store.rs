@@ -1653,9 +1653,7 @@ mod tests {
             assert_eq!(old.vnc_encoding.as_deref(), Some("hextile"));
             old.vnc_virtual_display = true;
             store.save_host(&old).unwrap();
-            store
-                .save_host(&sample_host("Other", "192.0.2.4"))
-                .unwrap();
+            store.save_host(&sample_host("Other", "192.0.2.4")).unwrap();
         }
         let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
         let mut old = store.get_host("old").unwrap().unwrap();
