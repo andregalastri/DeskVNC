@@ -1659,7 +1659,7 @@ mod tests {
         let mut old = store.get_host("old").unwrap().unwrap();
         assert!(old.vnc_virtual_display);
         let other = store
-            .find_host_by_address(ProtocolKind::Vnc, "192.0.2.4", 5900)
+            .find_host_by_address(ProtocolKind::Vnc, "192.0.2.4", 5901)
             .unwrap();
         assert!(!other.unwrap().vnc_virtual_display);
         old.vnc_virtual_display = false;
