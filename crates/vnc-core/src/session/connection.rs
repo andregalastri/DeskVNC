@@ -27,6 +27,7 @@ use super::{emit, emit_state};
 pub(crate) struct SessionSettings {
     pub quality: QualityPreset,
     pub encoding: remote_core::VncEncoding,
+    pub virtual_display: bool,
     pub view_only: bool,
     /// Repaint lossily-compressed regions at full quality once the screen
     /// stops changing (PRD/09 §3.2). Costs a little bandwidth after motion;
@@ -53,6 +54,7 @@ impl SessionSettings {
                 .vnc_options()
                 .map(|v| v.encoding)
                 .unwrap_or_default(),
+            virtual_display: options.vnc_options().is_some_and(|v| v.virtual_display),
             view_only: options.view_only,
             lossless_refresh: options
                 .vnc_options()

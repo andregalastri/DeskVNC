@@ -945,6 +945,7 @@ export function Library({
         macSession: draft.protocol === "vnc" ? storeMacSessionPref(draft.macSession) : null,
         qualityPref: draft.qualityPref,
         vncEncoding: draft.protocol === "vnc" ? draft.vncEncoding : null,
+        vncVirtualDisplay: draft.protocol === "vnc" && draft.vncVirtualDisplay,
         scalingMode: draft.scalingMode,
         keyboardMode: draft.keyboardMode,
         passthrough: draft.passthrough,

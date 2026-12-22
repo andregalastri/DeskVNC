@@ -34,6 +34,9 @@ pub struct HostProfile {
     /// Preferred RFB pixel encoding; absent/auto preserves normal negotiation.
     #[serde(default)]
     pub vnc_encoding: Option<String>,
+    /// UltraVNC only: use a virtual display and disable physical screens.
+    #[serde(default)]
+    pub vnc_virtual_display: bool,
     pub color_depth: Option<i64>,
     /// "fit" | "aspect-fit" | "actual" | "remote-resize"
     pub scaling_mode: String,
@@ -154,6 +157,7 @@ impl Default for HostProfile {
             security_pref: None,
             quality_pref: "auto".to_string(),
             vnc_encoding: None,
+            vnc_virtual_display: false,
             color_depth: None,
             scaling_mode: "fit".to_string(),
             keyboard_mode: "auto".to_string(),

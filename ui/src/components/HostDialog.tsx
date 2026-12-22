@@ -84,6 +84,7 @@ export interface HostDraft {
   macSession: MacSessionPref;
   qualityPref: QualityPreset;
   vncEncoding: VncEncoding;
+  vncVirtualDisplay: boolean;
   scalingMode: ScalingMode;
   keyboardMode: string;
   passthrough: boolean;
@@ -203,6 +204,7 @@ export function draftFromHost(h: HostProfile | null, prefill?: Partial<HostDraft
     macSession: parseMacSessionPref(h?.macSession),
     qualityPref: h?.qualityPref ?? "auto",
     vncEncoding: h?.vncEncoding ?? "auto",
+    vncVirtualDisplay: h?.vncVirtualDisplay ?? false,
     scalingMode: h?.scalingMode ?? "aspect-fit",
     keyboardMode: h?.keyboardMode ?? "auto",
     passthrough: h?.passthrough ?? false,
@@ -1055,6 +1057,15 @@ export function HostDialog({
               <option value="raw">{t("Raw")}</option>
             </Select>
           </Field>
+        ) : null}
+
+        {d.protocol === "vnc" ? (
+          <Check
+            checked={d.vncVirtualDisplay}
+            onChange={(on) => set({ vncVirtualDisplay: on })}
+            label={t("Use only virtual display (UltraVNC)")}
+            hint={t("Creates a 1920 × 1080 screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver and Desktop Duplication. Save and reconnect to apply.")}
+          />
         ) : null}
 
         {/* Advanced accordion */}

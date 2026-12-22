@@ -943,5 +943,7 @@
   "Tight": "Tight",
   "Zlib": "Zlib",
   "RRE": "RRE",
-  "Raw": "Raw"
+  "Raw": "Raw",
+  "Use only virtual display (UltraVNC)": "仮想ディスプレイのみを使用 (UltraVNC)",
+  "Creates a 1920 × 1080 screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver and Desktop Duplication. Save and reconnect to apply.": "1920 × 1080 の画面を作成し、接続中は物理ディスプレイを無効にします。UltraVNC 仮想ディスプレイドライバーと Desktop Duplication が必要です。適用するには保存して再接続してください。"
 }

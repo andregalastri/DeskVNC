@@ -194,6 +194,10 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE hosts ADD COLUMN vnc_encoding TEXT;
     "#,
+    // v9, opt-in UltraVNC virtual display. Existing hosts use physical screens.
+    r#"
+    ALTER TABLE hosts ADD COLUMN vnc_virtual_display INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// The canonical form of a host address, for deciding whether two spellings
@@ -323,9 +327,9 @@ impl Store {
                 passthrough, view_only, ssh_tunnel, wol_mac, wol_broadcast, network_id,
                 cert_pin, has_password, thumbnail_at, last_connected, connect_count,
                 created_at, updated_at, protocol, rdp_settings, ssh_settings, mac_session,
-                credential_id, vnc_encoding
+                credential_id, vnc_encoding, vnc_virtual_display
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,
-                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)
+                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32)
              ON CONFLICT(id) DO UPDATE SET
                 friendly_name=excluded.friendly_name, address=excluded.address,
                 port=excluded.port, group_id=excluded.group_id, os_hint=excluded.os_hint,
@@ -346,7 +350,8 @@ impl Store {
                 updated_at=excluded.updated_at,
                 protocol=excluded.protocol, rdp_settings=excluded.rdp_settings,
                 ssh_settings=excluded.ssh_settings, mac_session=excluded.mac_session,
-                credential_id=excluded.credential_id, vnc_encoding=excluded.vnc_encoding",
+                credential_id=excluded.credential_id, vnc_encoding=excluded.vnc_encoding,
+                vnc_virtual_display=excluded.vnc_virtual_display",
             params![
                 profile.id,
                 profile.friendly_name,
@@ -383,6 +388,7 @@ impl Store {
                 profile.mac_session,
                 profile.credential_id.as_deref().filter(|id| !id.is_empty()),
                 profile.vnc_encoding,
+                profile.vnc_virtual_display as i64,
             ],
         )?;
         tx.execute("DELETE FROM host_tags WHERE host_id = ?1", [&profile.id])?;
@@ -1355,6 +1361,7 @@ fn host_from_row(row: &Row<'_>) -> rusqlite::Result<HostProfile> {
         mac_session: row.get("mac_session")?,
         credential_id: row.get("credential_id")?,
         vnc_encoding: row.get("vnc_encoding")?,
+        vnc_virtual_display: row.get::<_, i64>("vnc_virtual_display")? != 0,
     })
 }
 
@@ -1618,8 +1625,48 @@ mod tests {
         let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
         let got = store.get_host("old").unwrap().unwrap();
         assert_eq!(got.vnc_encoding, None);
+        assert!(!got.vnc_virtual_display);
         assert!(got.has_password);
         assert_eq!(got.friendly_name, "Office");
+    }
+
+    #[test]
+    fn virtual_display_migrates_from_v8_and_is_saved_per_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let conn = Connection::open(dir.path().join("deskvnc.db")).unwrap();
+            for sql in &MIGRATIONS[..8] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute(
+                "INSERT INTO hosts (id, friendly_name, address, vnc_encoding)
+                 VALUES ('old', 'Office', '192.0.2.3', 'hextile')",
+                [],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 8i64).unwrap();
+        }
+        {
+            let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+            let mut old = store.get_host("old").unwrap().unwrap();
+            assert!(!old.vnc_virtual_display);
+            assert_eq!(old.vnc_encoding.as_deref(), Some("hextile"));
+            old.vnc_virtual_display = true;
+            store.save_host(&old).unwrap();
+            store
+                .save_host(&sample_host("Other", "192.0.2.4"))
+                .unwrap();
+        }
+        let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+        let mut old = store.get_host("old").unwrap().unwrap();
+        assert!(old.vnc_virtual_display);
+        let other = store
+            .find_host_by_address(ProtocolKind::Vnc, "192.0.2.4", 5900)
+            .unwrap();
+        assert!(!other.unwrap().vnc_virtual_display);
+        old.vnc_virtual_display = false;
+        store.save_host(&old).unwrap();
+        assert!(!store.get_host("old").unwrap().unwrap().vnc_virtual_display);
     }
 
     #[test]
@@ -2635,8 +2682,8 @@ mod tests {
         );
         // Bump deliberately when a migration is added, so that adding one
         // is a decision recorded here rather than a silent schema drift.
-        // 8: `hosts.vnc_encoding`, the host's preferred RFB codec.
-        assert_eq!(MIGRATIONS.len(), 8);
+        // 9: `hosts.vnc_virtual_display`, opt-in UltraVNC virtual screen.
+        assert_eq!(MIGRATIONS.len(), 9);
 
         let got = store
             .get_host("host-uuid-1")

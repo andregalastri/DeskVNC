@@ -547,6 +547,9 @@ pub(crate) struct RunLoop {
     cu_off_for_pacing: bool,
     /// The stored resize request has been re-applied on this connection.
     resize_reapplied: bool,
+    /// UltraVNC's SetDesktopSize flags=1 request has been sent on this socket.
+    ultravnc_virtual_display: bool,
+    virtual_display_deadline: Option<Instant>,
     /// The priming non-incremental request is still outstanding.
     ///
     /// While it is, pipelining a second request on top of it makes the server
@@ -760,6 +763,8 @@ impl RunLoop {
             cu_disable_pending: None,
             cu_off_for_pacing: false,
             resize_reapplied: false,
+            ultravnc_virtual_display: false,
+            virtual_display_deadline: None,
             priming_update_pending: true,
             bytes_counter,
             last_bytes: 0,
@@ -898,6 +903,9 @@ impl RunLoop {
         commands: &mut mpsc::Receiver<ClientCommand>,
         cancel: &CancellationToken,
     ) -> Result<RunOutcome> {
+        if settings.virtual_display {
+            self.virtual_display_deadline = Some(Instant::now() + Duration::from_secs(10));
+        }
         let mut stats_tick = tokio::time::interval(TICK_INTERVAL);
         stats_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         stats_tick.reset(); // don't fire immediately
@@ -1510,6 +1518,26 @@ impl RunLoop {
                 // link, before the user sees anything.
                 let changed = width != self.fb_width || height != self.fb_height;
                 self.apply_resize(width, height, events).await?;
+                if self.ultravnc_virtual_display {
+                    // UltraVNC announces the attached virtual screen through
+                    // legacy NewFBSize, not another screen list.
+                    self.screens = vec![Screen {
+                        id: 1,
+                        x: 0,
+                        y: 0,
+                        width,
+                        height,
+                        flags: 1,
+                        primary: true,
+                    }];
+                    emit(
+                        events,
+                        SessionEvent::ScreenLayout {
+                            screens: self.screens.clone(),
+                        },
+                    )
+                    .await?;
+                }
                 let apple_first = self
                     .apple
                     .as_mut()
@@ -1531,7 +1559,7 @@ impl RunLoop {
                         .await?;
                     self.send(&crate::apple::wire::auto_framebuffer_update(full))
                         .await?;
-                } else if changed {
+                } else if changed || self.ultravnc_virtual_display {
                     // Legacy -223 invalidates the framebuffer and the server
                     // will NOT push a refresh, request one. Never do this for
                     // ExtendedDesktopSize (-308): loop hazard (PRD/02 §9).
@@ -1547,6 +1575,25 @@ impl RunLoop {
                 screens,
             } => {
                 let first = !self.caps.supports_extended_desktop_size;
+                if first && settings.virtual_display {
+                    // UltraVNC overloads x on its FIRST ExtendedDesktopSize
+                    // with m_virtualDisplaySupported (0/1). We have not sent
+                    // a resize yet, so reason=1 is not a reply to our request.
+                    // See UltraVNC vncclient.cpp / ClientConnection.cpp
+                    // SendMonitorSizes: one screen, id=1, flags=1 (dmVirtual).
+                    // Refuse a missing capability rather than risk resizing
+                    // a physical display on another server.
+                    if reason != 1 || status != 0 {
+                        return Err(VncError::Protocol(
+                            "The server did not offer UltraVNC virtual display support. \
+                             Check the virtual display driver and Desktop Duplication, \
+                             or turn off Use only virtual display for this computer."
+                                .into(),
+                        ));
+                    }
+                    self.ultravnc_virtual_display = true;
+                    self.virtual_display_deadline = None;
+                }
                 self.caps.supports_extended_desktop_size = true;
                 let layout_changed = self.screens != screens;
                 self.screens = screens;
@@ -1593,7 +1640,12 @@ impl RunLoop {
                 // that the server has proven support (PRD/05 §4).
                 if first && !self.resize_reapplied {
                     self.resize_reapplied = true;
-                    if let Some((w, h)) = settings.requested_size {
+                    if self.ultravnc_virtual_display {
+                        let (w, h) = settings.requested_size.unwrap_or((1920, 1080));
+                        // Send even when the physical desktop is this size:
+                        // attaching the virtual monitor is the aim.
+                        self.send_set_desktop_size(w, h).await?;
+                    } else if let Some((w, h)) = settings.requested_size {
                         if (w, h) != (self.fb_width, self.fb_height) {
                             self.send_set_desktop_size(w, h).await?;
                         }
@@ -2484,6 +2536,15 @@ impl RunLoop {
         // a single screen, resize it in place; otherwise collapse to the
         // first screen covering the new size (single-monitor request).
         let screen = match self.screens.first() {
+            _ if self.ultravnc_virtual_display => Screen {
+                id: 1,
+                x: 0,
+                y: 0,
+                width,
+                height,
+                flags: 1,
+                primary: true,
+            },
             Some(s) => Screen {
                 x: 0,
                 y: 0,
@@ -2918,6 +2979,17 @@ impl RunLoop {
         events: &mpsc::Sender<SessionEvent>,
         commands: &mut mpsc::Receiver<ClientCommand>,
     ) -> Result<()> {
+        if self
+            .virtual_display_deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return Err(VncError::Protocol(
+                "The server did not offer UltraVNC virtual display support within 10 seconds. \
+                 Check the virtual display driver and Desktop Duplication, \
+                 or turn off Use only virtual display for this computer."
+                    .into(),
+            ));
+        }
         // Dead-peer detection: an unanswered fence probe means the connection
         // is gone even if TCP has not noticed yet.
         if let Some((_, sent)) = self.probe {
@@ -3650,6 +3722,7 @@ mod pacing_tests {
             // and applies whatever preset the user picked.
             quality: QualityPreset::High,
             encoding: remote_core::VncEncoding::Auto,
+            virtual_display: false,
             view_only: false,
             lossless_refresh: false,
             requested_size: None,
@@ -3692,6 +3765,100 @@ mod pacing_tests {
         rl.priming_update_pending = false;
         rl.cu_active = true;
         (rl, server)
+    }
+
+    #[tokio::test]
+    async fn ultravnc_virtual_display_is_requested_once_on_each_connection() {
+        for _ in 0..2 {
+            let (mut rl, mut server) = harness();
+            rl.cu_active = false;
+            let mut settings = settings();
+            settings.virtual_display = true;
+            let (events, _rx) = mpsc::channel(16);
+            for _ in 0..2 {
+                rl.handle_pseudo(
+                    PseudoRect::ExtendedDesktopSize {
+                        reason: 1,
+                        status: 0,
+                        width: 640,
+                        height: 480,
+                        screens: vec![],
+                    },
+                    &mut settings,
+                    &events,
+                )
+                .await
+                .unwrap();
+            }
+            let mut bytes = [0; 24];
+            server.read_exact(&mut bytes).await.unwrap();
+            // UltraVNC's official viewer: SetDesktopSize, one screen at
+            // (0,0), id=1, Full HD, flags=1 (dmVirtual, physical screens off).
+            assert_eq!(
+                bytes,
+                [251, 0, 7, 128, 4, 56, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 7, 128, 4, 56, 0, 0, 0, 1]
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_millis(25), server.read_u8())
+                    .await
+                    .is_err()
+            );
+
+            // A later resize must keep flags=1 rather than re-enable the
+            // physical monitor. Legacy NewFBSize must refresh the UI layout.
+            rl.send_set_desktop_size(1280, 720).await.unwrap();
+            server.read_exact(&mut bytes).await.unwrap();
+            assert_eq!(&bytes[16..24], &[5, 0, 2, 208, 0, 0, 0, 1]);
+            rl.handle_pseudo(
+                PseudoRect::DesktopSize {
+                    width: 1280,
+                    height: 720,
+                },
+                &mut settings,
+                &events,
+            )
+            .await
+            .unwrap();
+            assert_eq!(rl.screens.len(), 1);
+            assert_eq!((rl.screens[0].width, rl.screens[0].height), (1280, 720));
+        }
+    }
+
+    #[tokio::test]
+    async fn virtual_display_refuses_a_server_without_the_ultravnc_capability() {
+        let (mut rl, mut server) = harness();
+        let mut settings = settings();
+        settings.virtual_display = true;
+        let (events, _rx) = mpsc::channel(8);
+        let result = rl
+            .handle_pseudo(
+                PseudoRect::ExtendedDesktopSize {
+                    reason: 0,
+                    status: 0,
+                    width: 640,
+                    height: 480,
+                    screens: vec![],
+                },
+                &mut settings,
+                &events,
+            )
+            .await;
+        assert!(matches!(result, Err(VncError::Protocol(_))));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(25), server.read_u8())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn virtual_display_reports_a_missing_capability_instead_of_silently_using_physical() {
+        let (mut rl, _server) = harness();
+        rl.virtual_display_deadline = Some(Instant::now() - Duration::from_secs(1));
+        let (events, _rx) = mpsc::channel(8);
+        let (_tx, mut commands) = mpsc::channel(8);
+        let result = rl.tick(&mut settings(), &events, &mut commands).await;
+        assert!(matches!(result, Err(VncError::Protocol(_))));
     }
 
     /// Everything the client has written so far.

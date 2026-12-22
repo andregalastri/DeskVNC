@@ -41,6 +41,30 @@ Its coordinates are forwarded through the existing cursor-position event;
 the rectangle consumes no pixel payload. This addresses a concrete protocol
 compatibility gap; the reported flicker still needs a Windows test.
 
+## Per-host UltraVNC virtual display
+
+The Add/Edit host dialog now has **Use only virtual display (UltraVNC)**.
+It is off by default. Enable it, save the host and reconnect to request one
+1920 × 1080 virtual screen, with the notebook panel and physical external
+monitors disabled for the connection. Disable it and reconnect to use the
+physical screens again. The remote machine needs UltraVNC's virtual display
+driver installed, Desktop Duplication enabled, and the server running as a
+service or administrator. Disconnect other viewers before switching modes;
+UltraVNC controls when the last connection releases the virtual screen.
+
+The request follows the official viewer's SetDesktopSize protocol: screen
+id 1, origin 0,0, flags 1 (`dmVirtual`). It is sent once after the server's
+initial capability announcement and re-applied on every reconnect, even
+when the physical screen already has the requested resolution. Remote
+resize keeps the virtual flag. Legacy NewFBSize updates the monitor list.
+A server that does not advertise the UltraVNC capability is refused with an
+error rather than silently changing a physical screen. Profiles migrate
+from schema 8 to 9 without enabling the option for existing computers.
+
+Validated with frontend tests and protocol/store unit tests. The installed
+driver, panel blanking, HDMI restoration, and closed-lid rendering still
+need a real Windows/UltraVNC test.
+
 ## Windows installers
 
 The **Galastri Windows installers** GitHub Actions workflow checks the UI,

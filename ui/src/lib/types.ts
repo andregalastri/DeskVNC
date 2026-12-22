@@ -118,6 +118,7 @@ export interface HostProfile {
   macSession: string | null;
   qualityPref: QualityPreset;
   vncEncoding?: VncEncoding | null;
+  vncVirtualDisplay?: boolean;
   colorDepth: number | null;
   scalingMode: ScalingMode;
   keyboardMode: string;
@@ -182,6 +183,7 @@ export function blankHostProfile(protocol: ProtocolKind = "vnc"): HostProfile {
     macSession: null,
     qualityPref: "auto",
     vncEncoding: null,
+    vncVirtualDisplay: false,
     colorDepth: null,
     scalingMode: "fit",
     keyboardMode: "auto",

@@ -273,6 +273,8 @@ impl ProtocolOptions {
 #[serde(rename_all = "camelCase", default)]
 pub struct VncOptions {
     pub encoding: VncEncoding,
+    /// Ask UltraVNC to replace physical screens with one virtual display.
+    pub virtual_display: bool,
     /// `None` = automatic strongest-first selection.
     ///
     /// A string rather than `vnc_core::SecurityType`, which stays in vnc-core
@@ -297,6 +299,7 @@ impl Default for VncOptions {
     fn default() -> Self {
         Self {
             encoding: VncEncoding::Auto,
+            virtual_display: false,
             security_pref: None,
             shared: true,
             lossless_refresh: true,

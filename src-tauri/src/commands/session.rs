@@ -1529,6 +1529,7 @@ pub async fn connect_session(
             vnc.encoding = remote_core::VncEncoding::parse(
                 profile.as_ref().and_then(|p| p.vnc_encoding.as_deref()),
             );
+            vnc.virtual_display = profile.as_ref().is_some_and(|p| p.vnc_virtual_display);
             // On a Mac with someone at its screen: ask, share their screen,
             // or a separate session. A connect with no profile asks.
             vnc.mac_session = remote_core::MacSessionChoice::parse(
