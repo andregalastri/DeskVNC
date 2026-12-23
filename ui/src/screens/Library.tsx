@@ -947,6 +947,8 @@ export function Library({
         vncEncoding: draft.protocol === "vnc" ? draft.vncEncoding : null,
         vncVirtualDisplay: draft.protocol === "vnc" && draft.vncVirtualDisplayMode === "always",
         vncVirtualDisplayMode: draft.protocol === "vnc" ? draft.vncVirtualDisplayMode : "never",
+        vncVirtualDisplayWidth: draft.protocol === "vnc" && draft.vncVirtualDisplayResolution === "custom" ? Number(draft.vncVirtualDisplayWidth) : null,
+        vncVirtualDisplayHeight: draft.protocol === "vnc" && draft.vncVirtualDisplayResolution === "custom" ? Number(draft.vncVirtualDisplayHeight) : null,
         scalingMode: draft.scalingMode,
         keyboardMode: draft.keyboardMode,
         passthrough: draft.passthrough,

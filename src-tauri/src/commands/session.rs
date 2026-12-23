@@ -1171,7 +1171,10 @@ pub enum SessionConnectOutcome {
     /// Ask before opening any network connection; no session has started.
     VirtualDisplayPrompt,
     /// The session task is running; connect progress arrives as events.
-    Started { session_id: String },
+    Started {
+        session_id: String,
+        virtual_display: bool,
+    },
     /// First contact with an SSH host key. Show the fingerprint and, if the
     /// user accepts, call `connect_session` again with `acceptSshHostKey`
     /// set to it.
@@ -1545,6 +1548,21 @@ pub async fn connect_session(
                 profile.as_ref().and_then(|p| p.vnc_encoding.as_deref()),
             );
             vnc.virtual_display = virtual_display;
+            if virtual_display {
+                // Tauri reports physical pixels, including on scaled/mixed-DPI monitors.
+                let monitor = window
+                    .current_monitor()
+                    .ok()
+                    .flatten()
+                    .or_else(|| window.primary_monitor().ok().flatten());
+                let local = monitor.as_ref().map(|m| (m.size().width, m.size().height));
+                vnc.virtual_display_size = Some(
+                    profile
+                        .as_ref()
+                        .ok_or_else(|| "Virtual display requires a saved host.".to_string())?
+                        .virtual_display_resolution(local)?,
+                );
+            }
             // On a Mac with someone at its screen: ask, share their screen,
             // or a separate session. A connect with no profile asks.
             vnc.mac_session = remote_core::MacSessionChoice::parse(
@@ -1850,7 +1868,10 @@ pub async fn connect_session(
         on_event,
         delivered,
     );
-    Ok(SessionConnectOutcome::Started { session_id: id })
+    Ok(SessionConnectOutcome::Started {
+        session_id: id,
+        virtual_display,
+    })
 }
 
 /// Settle a direct SSH session's host key before anything is spawned.

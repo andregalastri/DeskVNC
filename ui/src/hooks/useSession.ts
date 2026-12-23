@@ -166,6 +166,7 @@ export interface SessionApi {
   /** The SSH tunnel gateway needs a trust decision before connecting. */
   sshHostKeyPrompt: SshHostKeyPromptState | null;
   virtualDisplayPrompt: boolean;
+  virtualDisplayActive: boolean;
   chooseVirtualDisplay: (enabled: boolean) => void;
   cancelVirtualDisplay: () => void;
   /** Handshake is parked waiting for a password (PRD/10 §3.4). */
@@ -423,6 +424,7 @@ export function useSession(
   const [certPrompt, setCertPrompt] = useState<CertPromptState | null>(null);
   const [sshHostKeyPrompt, setSshHostKeyPrompt] = useState<SshHostKeyPromptState | null>(null);
   const [virtualDisplayPrompt, setVirtualDisplayPrompt] = useState(false);
+  const [virtualDisplayActive, setVirtualDisplayActive] = useState(false);
   const virtualDisplayChoiceRef = useRef<boolean | null>(null);
   const [credentialRequest, setCredentialRequest] = useState<CredentialRequest | null>(null);
   const [macSession, setMacSession] = useState<MacSessionPrompt | null>(null);
@@ -820,6 +822,7 @@ export function useSession(
           return;
         }
 
+        setVirtualDisplayActive(outcome.virtualDisplay === true);
         if (outcome.sessionId) sessionIdRef.current = outcome.sessionId;
 
         // The same safety net for Boundary's permission: it is announced once,
@@ -1224,6 +1227,7 @@ export function useSession(
     repromptRef.current = options?.reprompt === true;
     virtualDisplayChoiceRef.current = null;
     setVirtualDisplayPrompt(false);
+    setVirtualDisplayActive(false);
     // Clear anything left over from the attempt that failed, so the fresh
     // connect starts from a clean screen rather than a stale prompt.
     setCertPrompt(null);
@@ -1244,7 +1248,7 @@ export function useSession(
     sendInput, sendTerminalInput, sendTerminalResize, disconnect, reconnectNow, setQuality, setViewOnly, setBoundarySound, refreshScreen,
     requestResize, sendClipboard, releaseAllKeys, captureThumbnail, trustCertificate, setAlwaysRefresh,
     dismissCertPrompt, acceptSshHostKey, dismissSshHostKeyPrompt,
-    virtualDisplayPrompt, chooseVirtualDisplay, cancelVirtualDisplay,
+    virtualDisplayPrompt, virtualDisplayActive, chooseVirtualDisplay, cancelVirtualDisplay,
     submitCredentials, dismissCredentialPrompt, chooseMacSession, cancelMacSession, retryConnect,
   };
 }

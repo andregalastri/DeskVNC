@@ -28,6 +28,7 @@ pub(crate) struct SessionSettings {
     pub quality: QualityPreset,
     pub encoding: remote_core::VncEncoding,
     pub virtual_display: bool,
+    pub virtual_display_size: Option<(u16, u16)>,
     pub view_only: bool,
     /// Repaint lossily-compressed regions at full quality once the screen
     /// stops changing (PRD/09 §3.2). Costs a little bandwidth after motion;
@@ -55,6 +56,10 @@ impl SessionSettings {
                 .map(|v| v.encoding)
                 .unwrap_or_default(),
             virtual_display: options.vnc_options().is_some_and(|v| v.virtual_display),
+            virtual_display_size: options
+                .vnc_options()
+                .filter(|v| v.virtual_display)
+                .and_then(|v| v.virtual_display_size),
             view_only: options.view_only,
             lossless_refresh: options
                 .vnc_options()

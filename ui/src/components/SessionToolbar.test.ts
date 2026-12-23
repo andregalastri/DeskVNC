@@ -240,3 +240,12 @@ describe("displayBadge", () => {
     expect(displayBadge(guessed, null)).toBe("");
   });
 });
+
+
+describe("host-controlled virtual resolution", () => {
+  it.each([true, false])("offers window matching only for normal sessions (virtual=%s)", (virtualDisplayActive) => {
+    act(() => root.render(createElement(SessionToolbar, { ...props(), virtualDisplayActive })));
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Scaling"]')!.click());
+    expect(document.body.textContent?.includes("Remote resize (match window)")).toBe(!virtualDisplayActive);
+  });
+});

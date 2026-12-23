@@ -40,6 +40,11 @@ pub struct HostProfile {
     /// "never", "ask" or "always"; absent uses the previous boolean option.
     #[serde(default)]
     pub vnc_virtual_display_mode: Option<String>,
+    /// Both absent use the viewer's current monitor; both present specify physical pixels.
+    #[serde(default)]
+    pub vnc_virtual_display_width: Option<i64>,
+    #[serde(default)]
+    pub vnc_virtual_display_height: Option<i64>,
     pub color_depth: Option<i64>,
     /// "fit" | "aspect-fit" | "actual" | "remote-resize"
     pub scaling_mode: String,
@@ -135,6 +140,24 @@ impl HostProfile {
         }
     }
 
+    /// Resolve a saved custom size or the current local monitor's physical pixels.
+    pub fn virtual_display_resolution(
+        &self,
+        local: Option<(u32, u32)>,
+    ) -> Result<(u16, u16), String> {
+        let invalid = "Enter both width and height for the virtual display.";
+        let (width, height) = match (self.vnc_virtual_display_width, self.vnc_virtual_display_height) {
+            (Some(w), Some(h)) => (
+                u32::try_from(w).map_err(|_| invalid.to_string())?,
+                u32::try_from(h).map_err(|_| invalid.to_string())?,
+            ),
+            (None, None) => local.ok_or_else(|| "Could not detect the viewer's monitor. Set a custom virtual display resolution for this host.".to_string())?,
+            _ => return Err(invalid.to_string()),
+        };
+        remote_core::VncOptions::validate_virtual_display_size(width, height)
+            .map_err(str::to_string)
+    }
+
     /// A blank profile for `protocol`, carrying that protocol's default port.
     ///
     /// The port lives on [`ProtocolKind`] rather than here (PRDRDP/00 R8):
@@ -173,6 +196,8 @@ impl Default for HostProfile {
             vnc_encoding: None,
             vnc_virtual_display: false,
             vnc_virtual_display_mode: None,
+            vnc_virtual_display_width: None,
+            vnc_virtual_display_height: None,
             color_depth: None,
             scaling_mode: "fit".to_string(),
             keyboard_mode: "auto".to_string(),

@@ -1641,7 +1641,10 @@ impl RunLoop {
                 if first && !self.resize_reapplied {
                     self.resize_reapplied = true;
                     if self.ultravnc_virtual_display {
-                        let (w, h) = settings.requested_size.unwrap_or((1920, 1080));
+                        let (w, h) = settings
+                            .virtual_display_size
+                            .or(settings.requested_size)
+                            .unwrap_or((self.fb_width, self.fb_height));
                         // Send even when the physical desktop is this size:
                         // attaching the virtual monitor is the aim.
                         self.send_set_desktop_size(w, h).await?;
@@ -2349,6 +2352,11 @@ impl RunLoop {
                 self.apply_quality(qs).await?;
             }
             ClientCommand::RequestResize { width, height } => {
+                // The host's virtual resolution is authoritative. A window resize
+                // or a remembered remote-resize view mode must not overwrite it.
+                if settings.virtual_display && settings.virtual_display_size.is_some() {
+                    return Ok(None);
+                }
                 settings.requested_size = Some((width, height));
                 if self.caps.supports_extended_desktop_size {
                     self.send_set_desktop_size(width, height).await?;
@@ -3723,6 +3731,7 @@ mod pacing_tests {
             quality: QualityPreset::High,
             encoding: remote_core::VncEncoding::Auto,
             virtual_display: false,
+            virtual_display_size: None,
             view_only: false,
             lossless_refresh: false,
             requested_size: None,
@@ -3786,7 +3795,8 @@ mod pacing_tests {
                 settings.virtual_display = true;
                 settings.view_only = view_only;
                 settings.encoding = encoding;
-                settings.requested_size = Some((8, 6));
+                settings.virtual_display_size = Some((8, 6));
+                settings.requested_size = Some((1280, 720)); // stale viewer geometry must lose
                 let encodings = crate::quality::encodings_for_preference(
                     &settings.quality.settings(),
                     &rl.caps,
@@ -3903,12 +3913,68 @@ mod pacing_tests {
     }
 
     #[tokio::test]
+    async fn host_virtual_resolution_survives_reconnect_and_ignores_viewer_resizing() {
+        for size in [(1920, 1080), (3840, 2160)] {
+            let mut options = remote_core::ConnectOptions::vnc("example", 5900);
+            options.vnc_mut().virtual_display = true;
+            options.vnc_mut().virtual_display_size = Some(size);
+            let mut settings = SessionSettings::from_options(&options);
+            assert_eq!(settings.virtual_display_size, Some(size));
+            for _ in 0..2 {
+                let (mut rl, mut server) = harness();
+                rl.cu_active = false;
+                let (events, _received) = mpsc::channel(16);
+                for supported in [false, true] {
+                    rl.caps.supports_extended_desktop_size = supported;
+                    rl.handle_command(
+                        ClientCommand::RequestResize {
+                            width: 1024,
+                            height: 768,
+                        },
+                        &mut settings,
+                        &events,
+                    )
+                    .await
+                    .unwrap();
+                    assert!(settings.requested_size.is_none());
+                    assert!(
+                        tokio::time::timeout(Duration::from_millis(20), server.read_u8())
+                            .await
+                            .is_err()
+                    );
+                }
+                rl.caps.supports_extended_desktop_size = false;
+                rl.handle_pseudo(
+                    PseudoRect::ExtendedDesktopSize {
+                        reason: 1,
+                        status: 0,
+                        width: 640,
+                        height: 480,
+                        screens: vec![],
+                    },
+                    &mut settings,
+                    &events,
+                )
+                .await
+                .unwrap();
+                let mut request = [0u8; 24];
+                server.read_exact(&mut request).await.unwrap();
+                assert_eq!(request[0], 251);
+                assert_eq!(u16::from_be_bytes([request[2], request[3]]), size.0);
+                assert_eq!(u16::from_be_bytes([request[4], request[5]]), size.1);
+                assert_eq!(&request[20..24], &[0, 0, 0, 1]);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn ultravnc_virtual_display_is_requested_once_on_each_connection() {
         for view_only in [false, true] {
             let (mut rl, mut server) = harness();
             rl.cu_active = false;
             let mut settings = settings();
             settings.virtual_display = true;
+            settings.virtual_display_size = Some((1920, 1080));
             settings.view_only = view_only;
             let (events, _rx) = mpsc::channel(16);
             for _ in 0..2 {

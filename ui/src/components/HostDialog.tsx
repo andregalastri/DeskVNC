@@ -86,6 +86,9 @@ export interface HostDraft {
   qualityPref: QualityPreset;
   vncEncoding: VncEncoding;
   vncVirtualDisplayMode: VirtualDisplayMode;
+  vncVirtualDisplayResolution: "local" | "custom";
+  vncVirtualDisplayWidth: string;
+  vncVirtualDisplayHeight: string;
   scalingMode: ScalingMode;
   keyboardMode: string;
   passthrough: boolean;
@@ -206,6 +209,9 @@ export function draftFromHost(h: HostProfile | null, prefill?: Partial<HostDraft
     qualityPref: h?.qualityPref ?? "auto",
     vncEncoding: h?.vncEncoding ?? "auto",
     vncVirtualDisplayMode: h?.vncVirtualDisplayMode ?? (h?.vncVirtualDisplay ? "always" : "never"),
+    vncVirtualDisplayResolution: h?.vncVirtualDisplayWidth != null || h?.vncVirtualDisplayHeight != null ? "custom" : "local",
+    vncVirtualDisplayWidth: String(h?.vncVirtualDisplayWidth ?? 1920),
+    vncVirtualDisplayHeight: String(h?.vncVirtualDisplayHeight ?? 1080),
     scalingMode: h?.scalingMode ?? "aspect-fit",
     keyboardMode: h?.keyboardMode ?? "auto",
     passthrough: h?.passthrough ?? false,
@@ -526,11 +532,18 @@ export function HostDialog({
 
   const addressError = touched && !parsed.ok ? parsed.error : null;
 
-  const canSave = parsed.ok;
+  const virtualWidth = Number(d.vncVirtualDisplayWidth);
+  const virtualHeight = Number(d.vncVirtualDisplayHeight);
+  const virtualSizeError = d.protocol === "vnc" && d.vncVirtualDisplayResolution === "custom"
+    && (!Number.isInteger(virtualWidth) || !Number.isInteger(virtualHeight)
+      || virtualWidth < 1 || virtualHeight < 1 || virtualWidth > 16384 || virtualHeight > 16384
+      || virtualWidth * virtualHeight > 12582912)
+    ? t("Enter whole-number dimensions from 1 to 16384, with at most 12582912 pixels total.") : null;
+  const canSave = parsed.ok && !virtualSizeError;
 
   const submit = async (): Promise<void> => {
     setTouched(true);
-    if (!parsed.ok) return;
+    if (!parsed.ok || virtualSizeError) return;
     // Saving straight from the keyboard skips the blur that normalizes the
     // address, so it is normalized here too rather than only on the way out
     // of the field.
@@ -1074,6 +1087,41 @@ export function HostDialog({
               <option value="ask">{t("Ask before connecting")}</option>
               <option value="always">{t("Always use")}</option>
             </Select>
+          </Field>
+        ) : null}
+
+        {d.protocol === "vnc" ? (
+          <Field
+            label={t("Virtual display resolution")}
+            hint={t("Used only with a virtual display. Viewer zoom and window size do not change this resolution. Save and reconnect to apply.")}
+            error={virtualSizeError}
+          >
+            <Select
+              aria-label={t("Virtual display resolution")}
+              value={d.vncVirtualDisplayResolution}
+              onChange={(e) => set({ vncVirtualDisplayResolution: e.target.value as "local" | "custom" })}
+            >
+              <option value="local">{t("Use viewer monitor resolution")}</option>
+              <option value="custom">{t("Custom")}</option>
+            </Select>
+            {d.vncVirtualDisplayResolution === "custom" ? (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="text-xs text-secondary">
+                  {t("Width (pixels)")}
+                  <input className="field mt-1" type="number" min={1} max={16384} step={1}
+                    aria-label={t("Virtual display width")}
+                    value={d.vncVirtualDisplayWidth}
+                    onChange={(e) => set({ vncVirtualDisplayWidth: e.target.value })} />
+                </label>
+                <label className="text-xs text-secondary">
+                  {t("Height (pixels)")}
+                  <input className="field mt-1" type="number" min={1} max={16384} step={1}
+                    aria-label={t("Virtual display height")}
+                    value={d.vncVirtualDisplayHeight}
+                    onChange={(e) => set({ vncVirtualDisplayHeight: e.target.value })} />
+                </label>
+              </div>
+            ) : null}
           </Field>
         ) : null}
 

@@ -950,5 +950,14 @@
   "Never use": "Never use",
   "Ask before connecting": "Ask before connecting",
   "Always use": "Always use",
-  "Uses only a virtual screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver on the remote computer. Save and reconnect to apply.": "Uses only a virtual screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver on the remote computer. Save and reconnect to apply."
+  "Uses only a virtual screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver on the remote computer. Save and reconnect to apply.": "Uses only a virtual screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver on the remote computer. Save and reconnect to apply.",
+  "Virtual display resolution": "Virtual display resolution",
+  "Used only with a virtual display. Viewer zoom and window size do not change this resolution. Save and reconnect to apply.": "Used only with a virtual display. Viewer zoom and window size do not change this resolution. Save and reconnect to apply.",
+  "Use viewer monitor resolution": "Use viewer monitor resolution",
+  "Custom": "Custom",
+  "Width (pixels)": "Width (pixels)",
+  "Height (pixels)": "Height (pixels)",
+  "Virtual display width": "Virtual display width",
+  "Virtual display height": "Virtual display height",
+  "Enter whole-number dimensions from 1 to 16384, with at most 12582912 pixels total.": "Enter whole-number dimensions from 1 to 16384, with at most 12582912 pixels total."
 }

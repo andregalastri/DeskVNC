@@ -138,6 +138,7 @@ export interface SessionToolbarProps {
   /** A Boundary session's sound: a mute button while its computer offers any. */
   boundarySound?: BoundarySound | null;
   onBoundarySound?: (on: boolean) => void;
+  virtualDisplayActive?: boolean;
   scalingMode: ScalingMode;
   zoom: number;
   quality: QualityPreset;
@@ -903,12 +904,14 @@ export function SessionToolbar(props: SessionToolbarProps): ReactNode {
                 implemented and tested for a while, and the native View menu
                 never gated the same row, so the two disagreed.
               */}
-              <MenuRow
-                selected={props.scalingMode === "remote-resize"}
-                onClick={() => props.onScalingMode("remote-resize")}
-              >
-                Remote resize (match window)
-              </MenuRow>
+              {!props.virtualDisplayActive ? (
+                <MenuRow
+                  selected={props.scalingMode === "remote-resize"}
+                  onClick={() => props.onScalingMode("remote-resize")}
+                >
+                  Remote resize (match window)
+                </MenuRow>
+              ) : null}
               {props.protocol === "rdp" ? (
                 <p className="px-2.5 pb-1 text-2xs text-tertiary">
                   View, then Resolution, also sets the remote desktop to a fixed

@@ -275,6 +275,8 @@ pub struct VncOptions {
     pub encoding: VncEncoding,
     /// Ask UltraVNC to replace physical screens with one virtual display.
     pub virtual_display: bool,
+    /// Physical pixels selected for the virtual screen, independent of viewer zoom.
+    pub virtual_display_size: Option<(u16, u16)>,
     /// `None` = automatic strongest-first selection.
     ///
     /// A string rather than `vnc_core::SecurityType`, which stays in vnc-core
@@ -295,11 +297,30 @@ pub struct VncOptions {
     pub mac_session: MacSessionChoice,
 }
 
+impl VncOptions {
+    /// Bounds enforced by UltraVNC's SetDesktopSize handler, not the local monitor.
+    pub fn validate_virtual_display_size(
+        width: u32,
+        height: u32,
+    ) -> Result<(u16, u16), &'static str> {
+        if width == 0
+            || height == 0
+            || width > 16384
+            || height > 16384
+            || u64::from(width) * u64::from(height) > 12_582_912
+        {
+            return Err("Virtual display resolution must be 1 to 16384 pixels per side and at most 12582912 pixels total. Choose a custom resolution supported by UltraVNC.");
+        }
+        Ok((width as u16, height as u16))
+    }
+}
+
 impl Default for VncOptions {
     fn default() -> Self {
         Self {
             encoding: VncEncoding::Auto,
             virtual_display: false,
+            virtual_display_size: None,
             security_pref: None,
             shared: true,
             lossless_refresh: true,
@@ -850,6 +871,27 @@ impl ReconnectPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_resolution_uses_server_bounds_instead_of_local_monitor_bounds() {
+        assert_eq!(
+            VncOptions::validate_virtual_display_size(3840, 2160),
+            Ok((3840, 2160))
+        );
+        assert_eq!(
+            VncOptions::validate_virtual_display_size(5120, 1440),
+            Ok((5120, 1440))
+        );
+        for (w, h) in [
+            (0, 1080),
+            (1920, 0),
+            (16385, 1),
+            (5120, 2880),
+            (u32::MAX, u32::MAX),
+        ] {
+            assert!(VncOptions::validate_virtual_display_size(w, h).is_err());
+        }
+    }
 
     /// The webview parses this blob, so its shape is a contract and not an
     /// implementation detail. `ui/src/lib/rdp.ts` carries the matching reader,

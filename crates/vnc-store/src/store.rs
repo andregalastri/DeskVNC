@@ -202,6 +202,11 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE hosts ADD COLUMN vnc_virtual_display_mode TEXT;
     "#,
+    // v11, custom virtual resolution. NULL/NULL uses the viewer monitor.
+    r#"
+    ALTER TABLE hosts ADD COLUMN vnc_virtual_display_width INTEGER;
+    ALTER TABLE hosts ADD COLUMN vnc_virtual_display_height INTEGER;
+    "#,
 ];
 
 /// The canonical form of a host address, for deciding whether two spellings
@@ -331,9 +336,10 @@ impl Store {
                 passthrough, view_only, ssh_tunnel, wol_mac, wol_broadcast, network_id,
                 cert_pin, has_password, thumbnail_at, last_connected, connect_count,
                 created_at, updated_at, protocol, rdp_settings, ssh_settings, mac_session,
-                credential_id, vnc_encoding, vnc_virtual_display, vnc_virtual_display_mode
+                credential_id, vnc_encoding, vnc_virtual_display, vnc_virtual_display_mode,
+                vnc_virtual_display_width, vnc_virtual_display_height
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,
-                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33)
+                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35)
              ON CONFLICT(id) DO UPDATE SET
                 friendly_name=excluded.friendly_name, address=excluded.address,
                 port=excluded.port, group_id=excluded.group_id, os_hint=excluded.os_hint,
@@ -356,7 +362,9 @@ impl Store {
                 ssh_settings=excluded.ssh_settings, mac_session=excluded.mac_session,
                 credential_id=excluded.credential_id, vnc_encoding=excluded.vnc_encoding,
                 vnc_virtual_display=excluded.vnc_virtual_display,
-                vnc_virtual_display_mode=excluded.vnc_virtual_display_mode",
+                vnc_virtual_display_mode=excluded.vnc_virtual_display_mode,
+                vnc_virtual_display_width=excluded.vnc_virtual_display_width,
+                vnc_virtual_display_height=excluded.vnc_virtual_display_height",
             params![
                 profile.id,
                 profile.friendly_name,
@@ -395,6 +403,8 @@ impl Store {
                 profile.vnc_encoding,
                 profile.vnc_virtual_display as i64,
                 profile.vnc_virtual_display_mode,
+                profile.vnc_virtual_display_width,
+                profile.vnc_virtual_display_height,
             ],
         )?;
         tx.execute("DELETE FROM host_tags WHERE host_id = ?1", [&profile.id])?;
@@ -1369,6 +1379,8 @@ fn host_from_row(row: &Row<'_>) -> rusqlite::Result<HostProfile> {
         vnc_encoding: row.get("vnc_encoding")?,
         vnc_virtual_display: row.get::<_, i64>("vnc_virtual_display")? != 0,
         vnc_virtual_display_mode: row.get("vnc_virtual_display_mode")?,
+        vnc_virtual_display_width: row.get("vnc_virtual_display_width")?,
+        vnc_virtual_display_height: row.get("vnc_virtual_display_height")?,
     })
 }
 
@@ -1731,6 +1743,70 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn virtual_resolution_migrates_from_v10_and_is_saved_per_host() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let conn = Connection::open(dir.path().join("deskvnc.db")).unwrap();
+            for sql in &MIGRATIONS[..10] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute_batch("INSERT INTO hosts (id, friendly_name, address, vnc_encoding, vnc_virtual_display_mode) VALUES ('old', 'Notebook', '192.0.2.1', 'hextile', 'always');").unwrap();
+            conn.pragma_update(None, "user_version", 10i64).unwrap();
+        }
+        {
+            let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+            let mut host = store.get_host("old").unwrap().unwrap();
+            assert_eq!(
+                host.virtual_display_resolution(Some((2560, 1440))).unwrap(),
+                (2560, 1440)
+            );
+            host.vnc_virtual_display_width = Some(3840);
+            host.vnc_virtual_display_height = Some(2160);
+            store.save_host(&host).unwrap();
+            store.save_host(&sample_host("Local", "192.0.2.2")).unwrap();
+        }
+        let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+        let mut host = store.get_host("old").unwrap().unwrap();
+        assert_eq!(
+            host.virtual_display_resolution(Some((1366, 768))).unwrap(),
+            (3840, 2160)
+        );
+        assert_eq!(host.virtual_display_resolution(None).unwrap(), (3840, 2160));
+        assert_eq!(host.vnc_encoding.as_deref(), Some("hextile"));
+        assert_eq!(host.vnc_virtual_display_mode.as_deref(), Some("always"));
+        let local = store
+            .find_host_by_address(ProtocolKind::Vnc, "192.0.2.2", 5901)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            local
+                .virtual_display_resolution(Some((1920, 1080)))
+                .unwrap(),
+            (1920, 1080)
+        );
+        assert!(local.virtual_display_resolution(None).is_err());
+        for (w, h) in [(0, 1080), (-1, 1080), (20000, 100), (5120, 2880)] {
+            host.vnc_virtual_display_width = Some(w);
+            host.vnc_virtual_display_height = Some(h);
+            assert!(host.virtual_display_resolution(Some((1920, 1080))).is_err());
+        }
+        host.vnc_virtual_display_width = Some(1920);
+        host.vnc_virtual_display_height = None;
+        assert!(host.virtual_display_resolution(Some((1920, 1080))).is_err());
+        host.vnc_virtual_display_width = None;
+        store.save_host(&host).unwrap();
+        assert_eq!(
+            store
+                .get_host("old")
+                .unwrap()
+                .unwrap()
+                .virtual_display_resolution(Some((2560, 1440)))
+                .unwrap(),
+            (2560, 1440)
+        );
     }
 
     #[test]
@@ -2746,8 +2822,8 @@ mod tests {
         );
         // Bump deliberately when a migration is added, so that adding one
         // is a decision recorded here rather than a silent schema drift.
-        // 10: `hosts.vnc_virtual_display_mode`, per-host Never / Ask / Always.
-        assert_eq!(MIGRATIONS.len(), 10);
+        // 11: per-host virtual display width and height.
+        assert_eq!(MIGRATIONS.len(), 11);
 
         let got = store
             .get_host("host-uuid-1")

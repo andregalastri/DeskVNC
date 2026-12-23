@@ -505,6 +505,7 @@ function SessionView({
    * compare with, and the request is the connect's own sizing anyway.
    */
   const askRemoteSize = useCallback((size: Size): void => {
+    if (sessionRef.current.virtualDisplayActive) return;
     sessionRef.current.requestResize(size.w, size.h);
     const connected = sessionRef.current.state.state === "connected";
     resizeWatchRef.current?.requested(size, connected ? remoteSizeRef.current : null);
@@ -901,6 +902,12 @@ function SessionView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scalingMode]);
+
+  useEffect(() => {
+    if (!session.virtualDisplayActive) return;
+    resizeWatchRef.current?.cancel();
+    if (scalingMode === "remote-resize") setScalingModeState("aspect-fit");
+  }, [session.virtualDisplayActive, scalingMode]);
 
   useEffect(() => {
     rendererRef.current?.setZoom(zoom);
@@ -2230,6 +2237,7 @@ function SessionView({
           boundaryRoute={session.boundaryRoute}
           boundarySound={session.boundarySound}
           onBoundarySound={session.setBoundarySound}
+          virtualDisplayActive={session.virtualDisplayActive}
           scalingMode={scalingMode}
           zoom={zoom}
           quality={quality}

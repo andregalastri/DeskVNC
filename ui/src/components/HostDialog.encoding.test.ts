@@ -108,3 +108,52 @@ describe("UltraVNC virtual display", () => {
     expect(select()).toBeNull();
   });
 });
+
+
+describe("virtual display resolution", () => {
+  const resolution = (): HTMLSelectElement => host.querySelector('select[aria-label="Virtual display resolution"]')!;
+  const save = (): HTMLButtonElement => [...host.querySelectorAll("button")].find((b) => b.textContent === "Save Changes")!;
+
+  it("defaults old and new hosts to the viewer monitor's resolution", async () => {
+    await open(draft());
+    expect(resolution().value).toBe("local");
+    expect(host.querySelector('input[aria-label="Virtual display width"]')).toBeNull();
+    expect(draftFromHost({ ...blankHostProfile(), vncVirtualDisplay: true }).vncVirtualDisplayResolution).toBe("local");
+  });
+
+  it("saves a custom 4K size from the form even on a smaller viewer monitor", async () => {
+    Object.defineProperty(window.screen, "width", { configurable: true, value: 1366 });
+    Object.defineProperty(window.screen, "height", { configurable: true, value: 768 });
+    const saved: HostDraft[] = [];
+    await open(draft(), (d) => { saved.push(d); });
+    act(() => { resolution().value = "custom"; resolution().dispatchEvent(new Event("change", { bubbles: true })); });
+    for (const [label, value] of [["width", "3840"], ["height", "2160"]]) {
+      const input = host.querySelector<HTMLInputElement>(`input[aria-label="Virtual display ${label}"]`)!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await act(async () => { save().click(); });
+    expect(saved[0].vncVirtualDisplayResolution).toBe("custom");
+    expect(saved[0].vncVirtualDisplayWidth).toBe("3840");
+    expect(saved[0].vncVirtualDisplayHeight).toBe("2160");
+  });
+
+  it.each([["0", "1080"], ["1920.5", "1080"], ["20000", "10"], ["5120", "2880"], ["", "1080"]])("rejects invalid %s x %s", async (w, h) => {
+    await open({ ...draft(), vncVirtualDisplayResolution: "custom", vncVirtualDisplayWidth: w, vncVirtualDisplayHeight: h });
+    expect(save().disabled).toBe(true);
+    expect(host.textContent).toContain("Enter whole-number dimensions");
+  });
+
+  it("restores custom dimensions and allows switching back to local", async () => {
+    const saved: HostDraft[] = [];
+    const d = draftFromHost({ ...blankHostProfile(), id: "h1", address: "192.0.2.10", vncVirtualDisplayWidth: 3840, vncVirtualDisplayHeight: 2160 });
+    await open(d, (d) => { saved.push(d); });
+    expect(resolution().value).toBe("custom");
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Virtual display width"]')!.value).toBe("3840");
+    act(() => { resolution().value = "local"; resolution().dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { save().click(); });
+    expect(saved[0].vncVirtualDisplayResolution).toBe("local");
+  });
+});

@@ -56,8 +56,17 @@ A manual Reconnect asks again. The host's saved choice is not changed.
 Previously enabled virtual-display profiles keep **Always use** on upgrade.
 The encoding and **Always start in view only** preferences still apply.
 
-Virtual mode requests one 1920 × 1080 screen, with physical screens disabled
-for the connection. The remote machine needs UltraVNC's virtual display
+**Virtual display resolution** offers **Use viewer monitor resolution**
+(the default) or **Custom**, with width and height in physical pixels.
+Local monitor sizing uses the monitor containing the viewer window, including
+its real resolution under Windows display scaling. Custom sizes are not
+limited by the local monitor: 3840 × 2160 can be requested from a 1366 × 768
+viewer. UltraVNC's own dimension and pixel-count limits still apply.
+
+The choice is saved per host and re-applied on reconnect. Viewer zoom,
+window resizing and remembered remote-resize modes cannot overwrite it.
+Save and reconnect to change the resolution. Virtual mode requests one screen,
+with physical screens disabled for the connection. The remote machine needs UltraVNC's virtual display
 driver installed, Desktop Duplication enabled, and the server running as a
 service or administrator. Disconnect other viewers before switching modes;
 UltraVNC controls when the last connection releases the virtual screen.
@@ -65,11 +74,12 @@ UltraVNC controls when the last connection releases the virtual screen.
 The request follows the official viewer's SetDesktopSize protocol: screen
 id 1, origin 0,0, flags 1 (`dmVirtual`). It is sent once after the server's
 initial capability announcement and re-applied on every reconnect, even
-when the physical screen already has the requested resolution. Remote
-resize keeps the virtual flag. Legacy NewFBSize updates the monitor list.
+when the physical screen already has the requested resolution. Viewer-only
+scaling leaves this size unchanged. Legacy NewFBSize updates the monitor list.
 A server that does not advertise the UltraVNC capability is refused with an
-error rather than silently changing a physical screen. Schema 10 preserves the previous boolean choice and stores the new mode
-separately for each computer.
+error rather than silently changing a physical screen. Schema 11 preserves
+the previous virtual mode and adds nullable width/height columns. Existing
+hosts default to the viewer monitor resolution.
 
 Validated with frontend tests and protocol/store unit tests. The installed
 driver, panel blanking, HDMI restoration, and closed-lid rendering still

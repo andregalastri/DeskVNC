@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         status: "ssh-host-key-prompt", host: "gateway", port: 22,
         keyType: "ssh-ed25519", fingerprint: "test-fingerprint", gateway: true,
       };
-      return { status: "started", sessionId: "s1" };
+      return { status: "started", sessionId: "s1", virtualDisplay: args?.virtualDisplayChoice === true };
     }
     return null;
   },
@@ -164,6 +164,7 @@ describe("the virtual-display question before connecting", () => {
     expect(api.virtualDisplayPrompt).toBe(false);
     expect(connects()).toHaveLength(2);
     expect(connects()[1].virtualDisplayChoice).toBe(enabled);
+    expect(api.virtualDisplayActive).toBe(enabled);
     expect(connects()[1].initialViewOnly).toBe(true);
     expect(calls.some((c) => c.cmd === "save_host")).toBe(false);
     act(() => api.retryConnect());

@@ -122,6 +122,8 @@ export interface HostProfile {
   vncEncoding?: VncEncoding | null;
   vncVirtualDisplay?: boolean;
   vncVirtualDisplayMode?: VirtualDisplayMode | null;
+  vncVirtualDisplayWidth?: number | null;
+  vncVirtualDisplayHeight?: number | null;
   colorDepth: number | null;
   scalingMode: ScalingMode;
   keyboardMode: string;
@@ -188,6 +190,8 @@ export function blankHostProfile(protocol: ProtocolKind = "vnc"): HostProfile {
     vncEncoding: null,
     vncVirtualDisplay: false,
     vncVirtualDisplayMode: null,
+    vncVirtualDisplayWidth: null,
+    vncVirtualDisplayHeight: null,
     colorDepth: null,
     scalingMode: "fit",
     keyboardMode: "auto",
@@ -425,7 +429,7 @@ export function serializeSshTunnel(t: SshTunnelSettings | null): string | null {
  */
 export type SessionConnectOutcome =
   | { status: "virtual-display-prompt" }
-  | { status: "started"; sessionId: string }
+  | { status: "started"; sessionId: string; virtualDisplay?: boolean }
   | {
       status: "ssh-host-key-prompt";
       host: string;
