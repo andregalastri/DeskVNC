@@ -1587,7 +1587,7 @@ impl RunLoop {
                         return Err(VncError::Protocol(
                             "The server did not offer UltraVNC virtual display support. \
                              Check the virtual display driver and Desktop Duplication, \
-                             or turn off Use only virtual display for this computer."
+                             or choose Never use under Virtual display for this computer."
                                 .into(),
                         ));
                     }
@@ -2986,7 +2986,7 @@ impl RunLoop {
             return Err(VncError::Protocol(
                 "The server did not offer UltraVNC virtual display support within 10 seconds. \
                  Check the virtual display driver and Desktop Duplication, \
-                 or turn off Use only virtual display for this computer."
+                 or choose Never use under Virtual display for this computer."
                     .into(),
             ));
         }
