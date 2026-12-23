@@ -3768,6 +3768,141 @@ mod pacing_tests {
     }
 
     #[tokio::test]
+    async fn ultravnc_virtual_display_negotiates_resize_and_receives_pixels() {
+        // UltraVNC sends -308 once to advertise virtual-display support,
+        // then uses -223 (NewFBSize) for the actual monitor switch. Its
+        // SetNewSWSize refuses the switch notification unless -223 was
+        // advertised. Test the bytes and first image, not just SetDesktopSize.
+        for encoding in [
+            remote_core::VncEncoding::Auto,
+            remote_core::VncEncoding::Hextile,
+            remote_core::VncEncoding::Raw,
+        ] {
+            for view_only in [false, true] {
+                let (mut rl, mut server) = harness();
+                rl.cu_active = false;
+                rl.priming_update_pending = true;
+                let mut settings = settings();
+                settings.virtual_display = true;
+                settings.view_only = view_only;
+                settings.encoding = encoding;
+                settings.requested_size = Some((8, 6));
+                let encodings = crate::quality::encodings_for_preference(
+                    &settings.quality.settings(),
+                    &rl.caps,
+                    encoding,
+                );
+                rl.send(&messages::set_encodings(&encodings)).await.unwrap();
+                let (events, mut received) = mpsc::channel(16);
+                let (_commands, mut commands) = mpsc::channel(8);
+
+                let peer = async {
+                    assert_eq!(server.read_u8().await.unwrap(), 2); // SetEncodings
+                    assert_eq!(server.read_u8().await.unwrap(), 0);
+                    let count = server.read_u16().await.unwrap();
+                    let mut advertised = Vec::new();
+                    for _ in 0..count {
+                        advertised.push(server.read_i32().await.unwrap());
+                    }
+                    assert!(
+                        advertised.contains(&encoding::PSEUDO_DESKTOP_SIZE),
+                        "UltraVNC requires NewFBSize (-223) to notify the virtual monitor switch"
+                    );
+                    assert!(advertised.contains(&encoding::PSEUDO_EXTENDED_DESKTOP_SIZE));
+
+                    let mut capability = vec![0, 0, 0, 1]; // FramebufferUpdate, one rect
+                    for value in [1u16, 0, 640, 480] {
+                        capability.extend_from_slice(&value.to_be_bytes());
+                    }
+                    capability
+                        .extend_from_slice(&encoding::PSEUDO_EXTENDED_DESKTOP_SIZE.to_be_bytes());
+                    capability.extend_from_slice(&[1, 0, 0, 0]); // one screen
+                    messages::encode_screen_into(
+                        &Screen {
+                            id: 1,
+                            x: 0,
+                            y: 0,
+                            width: 640,
+                            height: 480,
+                            flags: 0,
+                            primary: true,
+                        },
+                        &mut capability,
+                    );
+                    server.write_all(&capability).await.unwrap();
+
+                    let mut request = [0u8; 24];
+                    server.read_exact(&mut request).await.unwrap();
+                    assert_eq!(
+                        request,
+                        [
+                            251, 0, 0, 8, 0, 6, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0, 6, 0, 0, 0,
+                            1
+                        ]
+                    );
+                    let mut incremental = [0u8; 10];
+                    server.read_exact(&mut incremental).await.unwrap();
+                    assert_eq!(&incremental[..2], &[3, 1]);
+
+                    let mut resized = vec![0, 0, 0, 1];
+                    resized.extend_from_slice(&[0, 0, 0, 0, 0, 8, 0, 6]);
+                    resized.extend_from_slice(&encoding::PSEUDO_DESKTOP_SIZE.to_be_bytes());
+                    server.write_all(&resized).await.unwrap();
+                    // The old incremental may precede the full repaint.
+                    let mut full = false;
+                    for _ in 0..3 {
+                        server.read_exact(&mut incremental).await.unwrap();
+                        assert_eq!(incremental[0], 3);
+                        if incremental == [3, 0, 0, 0, 0, 0, 0, 8, 0, 6] {
+                            full = true;
+                            break;
+                        }
+                    }
+                    assert!(
+                        full,
+                        "the virtual screen must be requested in full after NewFBSize"
+                    );
+                    let mut image = vec![0, 0, 0, 1];
+                    image.extend_from_slice(&[0, 0, 0, 0, 0, 8, 0, 6]);
+                    image.extend_from_slice(&encoding::RAW.to_be_bytes());
+                    image.extend_from_slice(&[0, 0, 255, 0].repeat(8 * 6));
+                    server.write_all(&image).await.unwrap();
+                };
+                let client = async {
+                    for _ in 0..3 {
+                        let message = rl.reader.read_u8().await.unwrap();
+                        assert_eq!(message, server_msg::FRAMEBUFFER_UPDATE);
+                        rl.handle_server_message(message, &mut settings, &events, &mut commands)
+                            .await
+                            .unwrap();
+                    }
+                };
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::join!(peer, client);
+                })
+                .await
+                .expect("UltraVNC virtual-display startup must deliver the first image");
+                assert_eq!((rl.fb_width, rl.fb_height), (8, 6));
+                let mut frame = None;
+                while let Ok(event) = received.try_recv() {
+                    if let SessionEvent::FramebufferUpdate { rects, .. } = event {
+                        frame = Some(rects);
+                    }
+                }
+                let frame = frame.expect("a connected but black session is not a successful test");
+                assert_eq!(frame.len(), 1);
+                assert_eq!(frame[0].rect, Rect::new(0, 0, 8, 6));
+                match &frame[0].payload {
+                    crate::types::RectPayload::Rgba(pixels) => {
+                        assert_eq!(*pixels, [255, 0, 0, 255].repeat(8 * 6));
+                    }
+                    other => panic!("expected the virtual screen's pixels, got {other:?}"),
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn ultravnc_virtual_display_is_requested_once_on_each_connection() {
         for view_only in [false, true] {
             let (mut rl, mut server) = harness();

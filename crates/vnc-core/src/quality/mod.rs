@@ -577,6 +577,10 @@ pub fn encodings_for_preference(
     v.extend_from_slice(&[
         encoding::PSEUDO_LAST_RECT,
         encoding::PSEUDO_DESKTOP_NAME,
+        // UltraVNC advertises virtual-display support with -308, but sends
+        // the actual monitor switch as legacy NewFBSize (-223). It must
+        // see both capabilities to update the framebuffer after activation.
+        encoding::PSEUDO_DESKTOP_SIZE,
         encoding::PSEUDO_EXTENDED_DESKTOP_SIZE,
         encoding::PSEUDO_CURSOR,
         encoding::PSEUDO_X_CURSOR,
