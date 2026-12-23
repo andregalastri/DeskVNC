@@ -37,6 +37,9 @@ pub struct HostProfile {
     /// UltraVNC only: use a virtual display and disable physical screens.
     #[serde(default)]
     pub vnc_virtual_display: bool,
+    /// "never", "ask" or "always"; absent uses the previous boolean option.
+    #[serde(default)]
+    pub vnc_virtual_display_mode: Option<String>,
     pub color_depth: Option<i64>,
     /// "fit" | "aspect-fit" | "actual" | "remote-resize"
     pub scaling_mode: String,
@@ -121,6 +124,17 @@ pub struct HostProfile {
 }
 
 impl HostProfile {
+    /// None parks the connect on the virtual-display question. The answer is
+    /// connection-local; Never and Always do not accept a temporary override.
+    pub fn virtual_display_for_connect(&self, choice: Option<bool>) -> Option<bool> {
+        match self.vnc_virtual_display_mode.as_deref() {
+            Some("ask") => choice,
+            Some("always") => Some(true),
+            None => Some(self.vnc_virtual_display),
+            _ => Some(false),
+        }
+    }
+
     /// A blank profile for `protocol`, carrying that protocol's default port.
     ///
     /// The port lives on [`ProtocolKind`] rather than here (PRDRDP/00 R8):
@@ -158,6 +172,7 @@ impl Default for HostProfile {
             quality_pref: "auto".to_string(),
             vnc_encoding: None,
             vnc_virtual_display: false,
+            vnc_virtual_display_mode: None,
             color_depth: None,
             scaling_mode: "fit".to_string(),
             keyboard_mode: "auto".to_string(),

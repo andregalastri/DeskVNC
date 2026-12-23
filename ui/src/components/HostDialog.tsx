@@ -8,6 +8,7 @@ import type {
   ProtocolKind,
   QualityPreset,
   VncEncoding,
+  VirtualDisplayMode,
   ScalingMode,
   FilesLoginSettings,
   SshTunnelSettings,
@@ -84,7 +85,7 @@ export interface HostDraft {
   macSession: MacSessionPref;
   qualityPref: QualityPreset;
   vncEncoding: VncEncoding;
-  vncVirtualDisplay: boolean;
+  vncVirtualDisplayMode: VirtualDisplayMode;
   scalingMode: ScalingMode;
   keyboardMode: string;
   passthrough: boolean;
@@ -204,7 +205,7 @@ export function draftFromHost(h: HostProfile | null, prefill?: Partial<HostDraft
     macSession: parseMacSessionPref(h?.macSession),
     qualityPref: h?.qualityPref ?? "auto",
     vncEncoding: h?.vncEncoding ?? "auto",
-    vncVirtualDisplay: h?.vncVirtualDisplay ?? false,
+    vncVirtualDisplayMode: h?.vncVirtualDisplayMode ?? (h?.vncVirtualDisplay ? "always" : "never"),
     scalingMode: h?.scalingMode ?? "aspect-fit",
     keyboardMode: h?.keyboardMode ?? "auto",
     passthrough: h?.passthrough ?? false,
@@ -1060,12 +1061,20 @@ export function HostDialog({
         ) : null}
 
         {d.protocol === "vnc" ? (
-          <Check
-            checked={d.vncVirtualDisplay}
-            onChange={(on) => set({ vncVirtualDisplay: on })}
-            label={t("Use only virtual display (UltraVNC)")}
-            hint={t("Creates a 1920 × 1080 screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver and Desktop Duplication. Save and reconnect to apply.")}
-          />
+          <Field
+            label={t("Virtual display")}
+            hint={t("Uses only a virtual screen and turns off physical displays during the connection. Requires the UltraVNC virtual display driver on the remote computer. Save and reconnect to apply.")}
+          >
+            <Select
+              aria-label={t("Virtual display")}
+              value={d.vncVirtualDisplayMode}
+              onChange={(e) => set({ vncVirtualDisplayMode: e.target.value as VirtualDisplayMode })}
+            >
+              <option value="never">{t("Never use")}</option>
+              <option value="ask">{t("Ask before connecting")}</option>
+              <option value="always">{t("Always use")}</option>
+            </Select>
+          </Field>
         ) : null}
 
         {/* Advanced accordion */}

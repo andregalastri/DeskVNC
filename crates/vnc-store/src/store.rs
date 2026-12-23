@@ -198,6 +198,10 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE hosts ADD COLUMN vnc_virtual_display INTEGER NOT NULL DEFAULT 0;
     "#,
+    // v10, per-host Never / Ask / Always. NULL preserves the old boolean.
+    r#"
+    ALTER TABLE hosts ADD COLUMN vnc_virtual_display_mode TEXT;
+    "#,
 ];
 
 /// The canonical form of a host address, for deciding whether two spellings
@@ -327,9 +331,9 @@ impl Store {
                 passthrough, view_only, ssh_tunnel, wol_mac, wol_broadcast, network_id,
                 cert_pin, has_password, thumbnail_at, last_connected, connect_count,
                 created_at, updated_at, protocol, rdp_settings, ssh_settings, mac_session,
-                credential_id, vnc_encoding, vnc_virtual_display
+                credential_id, vnc_encoding, vnc_virtual_display, vnc_virtual_display_mode
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,
-                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32)
+                       ?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33)
              ON CONFLICT(id) DO UPDATE SET
                 friendly_name=excluded.friendly_name, address=excluded.address,
                 port=excluded.port, group_id=excluded.group_id, os_hint=excluded.os_hint,
@@ -351,7 +355,8 @@ impl Store {
                 protocol=excluded.protocol, rdp_settings=excluded.rdp_settings,
                 ssh_settings=excluded.ssh_settings, mac_session=excluded.mac_session,
                 credential_id=excluded.credential_id, vnc_encoding=excluded.vnc_encoding,
-                vnc_virtual_display=excluded.vnc_virtual_display",
+                vnc_virtual_display=excluded.vnc_virtual_display,
+                vnc_virtual_display_mode=excluded.vnc_virtual_display_mode",
             params![
                 profile.id,
                 profile.friendly_name,
@@ -389,6 +394,7 @@ impl Store {
                 profile.credential_id.as_deref().filter(|id| !id.is_empty()),
                 profile.vnc_encoding,
                 profile.vnc_virtual_display as i64,
+                profile.vnc_virtual_display_mode,
             ],
         )?;
         tx.execute("DELETE FROM host_tags WHERE host_id = ?1", [&profile.id])?;
@@ -1362,6 +1368,7 @@ fn host_from_row(row: &Row<'_>) -> rusqlite::Result<HostProfile> {
         credential_id: row.get("credential_id")?,
         vnc_encoding: row.get("vnc_encoding")?,
         vnc_virtual_display: row.get::<_, i64>("vnc_virtual_display")? != 0,
+        vnc_virtual_display_mode: row.get("vnc_virtual_display_mode")?,
     })
 }
 
@@ -1665,6 +1672,65 @@ mod tests {
         old.vnc_virtual_display = false;
         store.save_host(&old).unwrap();
         assert!(!store.get_host("old").unwrap().unwrap().vnc_virtual_display);
+    }
+
+    #[test]
+    fn virtual_display_modes_survive_v9_migration_and_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let conn = Connection::open(dir.path().join("deskvnc.db")).unwrap();
+            for sql in &MIGRATIONS[..9] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO hosts (id, friendly_name, address, vnc_virtual_display)
+                 VALUES ('physical', 'Physical', '192.0.2.1', 0),
+                        ('virtual', 'Virtual', '192.0.2.2', 1);",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 9i64).unwrap();
+        }
+        {
+            let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+            let physical = store.get_host("physical").unwrap().unwrap();
+            assert_eq!(physical.virtual_display_for_connect(None), Some(false));
+            let mut virtual_host = store.get_host("virtual").unwrap().unwrap();
+            assert_eq!(virtual_host.virtual_display_for_connect(None), Some(true));
+            virtual_host.vnc_virtual_display_mode = Some("ask".into());
+            store.save_host(&virtual_host).unwrap();
+            for mode in ["never", "ask", "always"] {
+                let mut host = sample_host(mode, mode);
+                host.vnc_virtual_display_mode = Some(mode.into());
+                store.save_host(&host).unwrap();
+            }
+        }
+        let store = Store::open(Some(dir.path().to_path_buf())).unwrap();
+        let host = store.get_host("virtual").unwrap().unwrap();
+        assert_eq!(host.virtual_display_for_connect(None), None);
+        assert_eq!(host.virtual_display_for_connect(Some(false)), Some(false));
+        assert_eq!(host.virtual_display_for_connect(Some(true)), Some(true));
+        assert_eq!(
+            store
+                .get_host("virtual")
+                .unwrap()
+                .unwrap()
+                .virtual_display_for_connect(None),
+            None,
+            "the answer must never overwrite Ask"
+        );
+        for host in store.list_hosts().unwrap() {
+            if let Some(mode) = host.vnc_virtual_display_mode.as_deref() {
+                for choice in [None, Some(false), Some(true)] {
+                    let expected = match mode {
+                        "never" => Some(false),
+                        "always" => Some(true),
+                        "ask" => choice,
+                        _ => unreachable!(),
+                    };
+                    assert_eq!(host.virtual_display_for_connect(choice), expected);
+                }
+            }
+        }
     }
 
     #[test]
@@ -2680,8 +2746,8 @@ mod tests {
         );
         // Bump deliberately when a migration is added, so that adding one
         // is a decision recorded here rather than a silent schema drift.
-        // 9: `hosts.vnc_virtual_display`, opt-in UltraVNC virtual screen.
-        assert_eq!(MIGRATIONS.len(), 9);
+        // 10: `hosts.vnc_virtual_display_mode`, per-host Never / Ask / Always.
+        assert_eq!(MIGRATIONS.len(), 10);
 
         let got = store
             .get_host("host-uuid-1")

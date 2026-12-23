@@ -23,6 +23,7 @@ import { SessionStatusDetails, SessionToolbar } from "../components/SessionToolb
 import { CertPrompt } from "../components/CertPrompt";
 import { CredentialPrompt } from "../components/CredentialPrompt";
 import { MacSessionChoice, MacSessionWaiting } from "../components/MacSessionPrompt";
+import { VirtualDisplayPrompt } from "../components/VirtualDisplayPrompt";
 import { SshHostKeyPrompt } from "../components/SshHostKeyPrompt";
 import { DropOverlay, FilePanel } from "../components/FilePanel";
 import { SshTerminal } from "../components/SshTerminal";
@@ -1368,7 +1369,8 @@ function SessionView({
   const promptUp =
     session.credentialRequest !== null ||
     session.certPrompt !== null ||
-    session.sshHostKeyPrompt !== null;
+    session.sshHostKeyPrompt !== null ||
+    session.virtualDisplayPrompt;
   const promptUpRef = useRef(promptUp);
   promptUpRef.current = promptUp;
 
@@ -2435,6 +2437,15 @@ function SessionView({
         "Connecting…", so it needs the same stacking-context lift as the
         credential prompt below.
       */}
+      {session.virtualDisplayPrompt ? (
+        <div className="relative z-50">
+          <VirtualDisplayPrompt
+            onChoose={session.chooseVirtualDisplay}
+            onCancel={session.cancelVirtualDisplay}
+          />
+        </div>
+      ) : null}
+
       {session.sshHostKeyPrompt ? (
         <div className="relative z-50">
           <SshHostKeyPrompt

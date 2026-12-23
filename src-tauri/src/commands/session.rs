@@ -1168,6 +1168,8 @@ fn forward_events(
     rename_all_fields = "camelCase"
 )]
 pub enum SessionConnectOutcome {
+    /// Ask before opening any network connection; no session has started.
+    VirtualDisplayPrompt,
     /// The session task is running; connect progress arrives as events.
     Started { session_id: String },
     /// First contact with an SSH host key. Show the fingerprint and, if the
@@ -1353,6 +1355,7 @@ pub async fn connect_session(
     // The viewer's startup preference is enforced before a driver can take
     // input. Absent or false preserves a profile's own view-only restriction.
     initial_view_only: Option<bool>,
+    virtual_display_choice: Option<bool>,
     accept_ssh_host_key: Option<String>,
     // The viewport in physical pixels, so an RDP session can ask for a desktop
     // that fits it instead of the specification's 1024 by 768. The webview
@@ -1402,6 +1405,18 @@ pub async fn connect_session(
     let profile = saved_host_for_dial(profile, &address, port)?;
     let profile_id = profile.as_ref().map(|p| p.id.clone());
     let kind = resolve_protocol(protocol.as_deref(), profile.as_ref())?;
+    let virtual_display = if kind == ProtocolKind::Vnc {
+        match profile
+            .as_ref()
+            .map(|p| p.virtual_display_for_connect(virtual_display_choice))
+            .unwrap_or(Some(false))
+        {
+            Some(enabled) => enabled,
+            None => return Ok(SessionConnectOutcome::VirtualDisplayPrompt),
+        }
+    } else {
+        false
+    };
     let driver = state
         .protocols
         .get(kind)
@@ -1529,7 +1544,7 @@ pub async fn connect_session(
             vnc.encoding = remote_core::VncEncoding::parse(
                 profile.as_ref().and_then(|p| p.vnc_encoding.as_deref()),
             );
-            vnc.virtual_display = profile.as_ref().is_some_and(|p| p.vnc_virtual_display);
+            vnc.virtual_display = virtual_display;
             // On a Mac with someone at its screen: ask, share their screen,
             // or a separate session. A connect with no profile asks.
             vnc.mac_session = remote_core::MacSessionChoice::parse(

@@ -4,13 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FACTORY_DEFAULTS, viewPrefsKey, writeViewDefaults, writeViewPrefs } from "../lib/viewPrefs";
 
 // The shell, faked at the IPC boundary.
+let askVirtualDisplay = false;
+let sshKeyAfterChoice = false;
+
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => true,
   invoke: async (cmd: string, args?: Record<string, unknown>) => {
     calls.push({ cmd, args: args ?? {} });
-    if (cmd === "connect_session") return { status: "connected", sessionId: "s1" };
+    if (cmd === "connect_session") {
+      if (askVirtualDisplay && args?.virtualDisplayChoice == null) return { status: "virtual-display-prompt" };
+      if (sshKeyAfterChoice && !args?.acceptSshHostKey) return {
+        status: "ssh-host-key-prompt", host: "gateway", port: 22,
+        keyType: "ssh-ed25519", fingerprint: "test-fingerprint", gateway: true,
+      };
+      return { status: "started", sessionId: "s1" };
+    }
     return null;
   },
   Channel: class {
@@ -48,6 +58,8 @@ let root: Root;
 beforeEach(() => {
   localStorage.clear();
   calls.length = 0;
+  askVirtualDisplay = false;
+  sshKeyAfterChoice = false;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -136,5 +148,54 @@ describe("the name a Boundary tab shows", () => {
 
   it("leaves other protocols to the server", () => {
     expect(tabNameFor("vnc", "h1", "192.0.2.10", "Studio")).toBe("Studio");
+  });
+});
+
+describe("the virtual-display question before connecting", () => {
+  it.each([true, false])("uses answer %s without changing the profile or startup view only", async (enabled) => {
+    askVirtualDisplay = true;
+    writeViewDefaults({ viewOnly: true });
+    act(() => root.render(createElement(Viewer, { params: { ...adHoc, profileId: "h1" } })));
+    await flush();
+    expect(api.virtualDisplayPrompt).toBe(true);
+    expect(connects()).toHaveLength(1);
+    act(() => api.chooseVirtualDisplay(enabled));
+    await flush();
+    expect(api.virtualDisplayPrompt).toBe(false);
+    expect(connects()).toHaveLength(2);
+    expect(connects()[1].virtualDisplayChoice).toBe(enabled);
+    expect(connects()[1].initialViewOnly).toBe(true);
+    expect(calls.some((c) => c.cmd === "save_host")).toBe(false);
+    act(() => api.retryConnect());
+    await flush();
+    expect(api.virtualDisplayPrompt).toBe(true);
+    expect(connects()[2].virtualDisplayChoice).toBeNull();
+  });
+
+  it("keeps the choice while an SSH gateway asks for its host key", async () => {
+    askVirtualDisplay = true;
+    sshKeyAfterChoice = true;
+    act(() => root.render(createElement(Viewer, { params: adHoc })));
+    await flush();
+    act(() => api.chooseVirtualDisplay(false));
+    await flush();
+    expect(api.sshHostKeyPrompt).not.toBeNull();
+    act(() => api.acceptSshHostKey());
+    await flush();
+    expect(api.virtualDisplayPrompt).toBe(false);
+    expect(connects()).toHaveLength(3);
+    expect(connects()[2].virtualDisplayChoice).toBe(false);
+    expect(connects()[2].acceptSshHostKey).toBe("test-fingerprint");
+  });
+
+  it("cancels without starting a second connect", async () => {
+    askVirtualDisplay = true;
+    act(() => root.render(createElement(Viewer, { params: adHoc })));
+    await flush();
+    act(() => api.cancelVirtualDisplay());
+    await flush();
+    expect(api.virtualDisplayPrompt).toBe(false);
+    expect(api.state.state).toBe("disconnected");
+    expect(connects()).toHaveLength(1);
   });
 });

@@ -43,11 +43,21 @@ compatibility gap; the reported flicker still needs a Windows test.
 
 ## Per-host UltraVNC virtual display
 
-The Add/Edit host dialog now has **Use only virtual display (UltraVNC)**.
-It is off by default. Enable it, save the host and reconnect to request one
-1920 × 1080 virtual screen, with the notebook panel and physical external
-monitors disabled for the connection. Disable it and reconnect to use the
-physical screens again. The remote machine needs UltraVNC's virtual display
+The Add/Edit host dialog has a **Virtual display** dropdown:
+
+- **Never use** connects normally, without a question (the default).
+- **Ask before connecting** offers **Use virtual display** or **Connect normally**.
+  Closing the question or pressing Escape cancels the connection.
+- **Always use** requests the virtual screen without asking.
+
+The question appears before network connections, including SSH tunnels.
+Its answer is kept only for that connection (and automatic network retries).
+A manual Reconnect asks again. The host's saved choice is not changed.
+Previously enabled virtual-display profiles keep **Always use** on upgrade.
+The encoding and **Always start in view only** preferences still apply.
+
+Virtual mode requests one 1920 × 1080 screen, with physical screens disabled
+for the connection. The remote machine needs UltraVNC's virtual display
 driver installed, Desktop Duplication enabled, and the server running as a
 service or administrator. Disconnect other viewers before switching modes;
 UltraVNC controls when the last connection releases the virtual screen.
@@ -58,8 +68,8 @@ initial capability announcement and re-applied on every reconnect, even
 when the physical screen already has the requested resolution. Remote
 resize keeps the virtual flag. Legacy NewFBSize updates the monitor list.
 A server that does not advertise the UltraVNC capability is refused with an
-error rather than silently changing a physical screen. Profiles migrate
-from schema 8 to 9 without enabling the option for existing computers.
+error rather than silently changing a physical screen. Schema 10 preserves the previous boolean choice and stores the new mode
+separately for each computer.
 
 Validated with frontend tests and protocol/store unit tests. The installed
 driver, panel blanking, HDMI restoration, and closed-lid rendering still

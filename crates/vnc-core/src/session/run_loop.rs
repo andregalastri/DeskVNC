@@ -3769,11 +3769,12 @@ mod pacing_tests {
 
     #[tokio::test]
     async fn ultravnc_virtual_display_is_requested_once_on_each_connection() {
-        for _ in 0..2 {
+        for view_only in [false, true] {
             let (mut rl, mut server) = harness();
             rl.cu_active = false;
             let mut settings = settings();
             settings.virtual_display = true;
+            settings.view_only = view_only;
             let (events, _rx) = mpsc::channel(16);
             for _ in 0..2 {
                 rl.handle_pseudo(

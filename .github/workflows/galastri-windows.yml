@@ -3,7 +3,7 @@ name: Galastri Windows installers
 on:
   workflow_dispatch:
   push:
-    branches: [main, host-encoding]
+    branches: [main, host-encoding, virtual-display]
     paths:
       - 'ui/**'
       - 'src-tauri/**'

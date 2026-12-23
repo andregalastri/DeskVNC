@@ -165,6 +165,9 @@ export interface SessionApi {
   certPrompt: CertPromptState | null;
   /** The SSH tunnel gateway needs a trust decision before connecting. */
   sshHostKeyPrompt: SshHostKeyPromptState | null;
+  virtualDisplayPrompt: boolean;
+  chooseVirtualDisplay: (enabled: boolean) => void;
+  cancelVirtualDisplay: () => void;
   /** Handshake is parked waiting for a password (PRD/10 §3.4). */
   credentialRequest: CredentialRequest | null;
   /**
@@ -419,6 +422,8 @@ export function useSession(
   const [stats, setStats] = useState<SessionStats | null>(null);
   const [certPrompt, setCertPrompt] = useState<CertPromptState | null>(null);
   const [sshHostKeyPrompt, setSshHostKeyPrompt] = useState<SshHostKeyPromptState | null>(null);
+  const [virtualDisplayPrompt, setVirtualDisplayPrompt] = useState(false);
+  const virtualDisplayChoiceRef = useRef<boolean | null>(null);
   const [credentialRequest, setCredentialRequest] = useState<CredentialRequest | null>(null);
   const [macSession, setMacSession] = useState<MacSessionPrompt | null>(null);
   const [lastCredentialAnswer, setLastCredentialAnswer] = useState<PromptAnswer | null>(null);
@@ -748,6 +753,7 @@ export function useSession(
           ignoreStoredCredentials: repromptRef.current,
           // Answers a previous ssh-host-key-prompt outcome, once.
           acceptSshHostKey,
+          virtualDisplayChoice: virtualDisplayChoiceRef.current,
           // The viewport in physical pixels, so an RDP session can ask for a
           // desktop that fits rather than the specification's 1024 by 768.
           // The canvas is not mounted yet at this point, so the measurement
@@ -769,6 +775,10 @@ export function useSession(
           devicePixelRatio: window.devicePixelRatio,
           onEvent: channel,
         });
+        if (outcome.status === "virtual-display-prompt") {
+          if (!cancelled) setVirtualDisplayPrompt(true);
+          return;
+        }
         repromptRef.current = false;
 
         // An SSH host key needs a trust decision before anything connects,
@@ -1117,6 +1127,18 @@ export function useSession(
     disconnect();
   }, [disconnect]);
 
+  const chooseVirtualDisplay = useCallback((enabled: boolean): void => {
+    virtualDisplayChoiceRef.current = enabled;
+    setVirtualDisplayPrompt(false);
+    setState({ state: "connecting" });
+    setConnectNonce((n) => n + 1);
+  }, []);
+
+  const cancelVirtualDisplay = useCallback((): void => {
+    setVirtualDisplayPrompt(false);
+    setState({ state: "disconnected", reason: "The connection was cancelled.", can_retry: true });
+  }, []);
+
   const acceptSshHostKey = useCallback((): void => {
     // A CHANGED key is never acceptable from here, same as the sidecar.
     if (!sshHostKeyPrompt || sshHostKeyPrompt.changed) return;
@@ -1200,6 +1222,8 @@ export function useSession(
 
   const retryConnect = useCallback((options?: { reprompt?: boolean }): void => {
     repromptRef.current = options?.reprompt === true;
+    virtualDisplayChoiceRef.current = null;
+    setVirtualDisplayPrompt(false);
     // Clear anything left over from the attempt that failed, so the fresh
     // connect starts from a clean screen rather than a stale prompt.
     setCertPrompt(null);
@@ -1220,6 +1244,7 @@ export function useSession(
     sendInput, sendTerminalInput, sendTerminalResize, disconnect, reconnectNow, setQuality, setViewOnly, setBoundarySound, refreshScreen,
     requestResize, sendClipboard, releaseAllKeys, captureThumbnail, trustCertificate, setAlwaysRefresh,
     dismissCertPrompt, acceptSshHostKey, dismissSshHostKeyPrompt,
+    virtualDisplayPrompt, chooseVirtualDisplay, cancelVirtualDisplay,
     submitCredentials, dismissCredentialPrompt, chooseMacSession, cancelMacSession, retryConnect,
   };
 }

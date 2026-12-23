@@ -91,6 +91,8 @@ export type NameSource =
   | "msrpc-epm"
   | "rdp-cert";
 export type QualityPreset = "auto" | "high" | "medium" | "low" | "bw";
+export type VirtualDisplayMode = "never" | "ask" | "always";
+
 export type VncEncoding = "auto" | "hextile" | "zrle" | "tight" | "zlib" | "rre" | "raw";
 export type ScalingMode = "fit" | "aspect-fit" | "fit-height" | "actual" | "custom" | "remote-resize";
 export type SecurityLevel = "verified" | "unverified" | "unencrypted" | "unknown";
@@ -119,6 +121,7 @@ export interface HostProfile {
   qualityPref: QualityPreset;
   vncEncoding?: VncEncoding | null;
   vncVirtualDisplay?: boolean;
+  vncVirtualDisplayMode?: VirtualDisplayMode | null;
   colorDepth: number | null;
   scalingMode: ScalingMode;
   keyboardMode: string;
@@ -184,6 +187,7 @@ export function blankHostProfile(protocol: ProtocolKind = "vnc"): HostProfile {
     qualityPref: "auto",
     vncEncoding: null,
     vncVirtualDisplay: false,
+    vncVirtualDisplayMode: null,
     colorDepth: null,
     scalingMode: "fit",
     keyboardMode: "auto",
@@ -420,6 +424,7 @@ export function serializeSshTunnel(t: SshTunnelSettings | null): string | null {
  * server in front of a machine is not the same as trusting the machine.
  */
 export type SessionConnectOutcome =
+  | { status: "virtual-display-prompt" }
   | { status: "started"; sessionId: string }
   | {
       status: "ssh-host-key-prompt";

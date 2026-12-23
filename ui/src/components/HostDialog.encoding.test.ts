@@ -77,27 +77,34 @@ describe("a host's VNC encoding", () => {
 });
 
 describe("UltraVNC virtual display", () => {
-  function checkbox(): HTMLInputElement | null {
-    const label = [...host.querySelectorAll("label")].find((el) =>
-      el.textContent?.includes("Use only virtual display (UltraVNC)"),
-    );
-    return label?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
-  }
+  const select = (): HTMLSelectElement | null =>
+    host.querySelector('select[aria-label="Virtual display"]');
 
-  it("defaults to physical screens and saves the user's virtual display choice", async () => {
+  it.each(["never", "ask", "always"] as const)("saves the %s choice from the visible dropdown", async (mode) => {
     const saved: HostDraft[] = [];
     await open(draft(), (d) => { saved.push(d); });
-    expect(checkbox()?.checked).toBe(false);
-    act(() => { checkbox()!.click(); });
+    expect(select()?.value).toBe("never");
+    expect([...select()!.options].map((o) => o.textContent)).toEqual([
+      "Never use", "Ask before connecting", "Always use",
+    ]);
+    act(() => {
+      select()!.value = mode;
+      select()!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     const save = [...host.querySelectorAll("button")].find((b) => b.textContent === "Save Changes")!;
     await act(async () => { save.click(); });
-    expect(saved[0].vncVirtualDisplay).toBe(true);
-    expect(draftFromHost({ ...blankHostProfile(), vncVirtualDisplay: true }).vncVirtualDisplay).toBe(true);
-    expect(draftFromHost({ ...blankHostProfile(), vncVirtualDisplay: undefined }).vncVirtualDisplay).toBe(false);
+    expect(saved[0].vncVirtualDisplayMode).toBe(mode);
+    expect(draftFromHost({ ...blankHostProfile(), vncVirtualDisplayMode: mode }).vncVirtualDisplayMode).toBe(mode);
+  });
+
+  it("preserves the old boolean setting and defaults other hosts to Never", () => {
+    expect(draftFromHost({ ...blankHostProfile(), vncVirtualDisplay: true }).vncVirtualDisplayMode).toBe("always");
+    expect(draftFromHost({ ...blankHostProfile(), vncVirtualDisplay: undefined }).vncVirtualDisplayMode).toBe("never");
+    expect(draftFromHost({ ...blankHostProfile(), vncVirtualDisplay: true, vncVirtualDisplayMode: "never" }).vncVirtualDisplayMode).toBe("never");
   });
 
   it.each(["rdp", "ssh"] as const)("does not offer an UltraVNC screen for %s", async (protocol) => {
     await open(draft(protocol));
-    expect(checkbox()).toBeNull();
+    expect(select()).toBeNull();
   });
 });
